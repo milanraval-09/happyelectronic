@@ -68,17 +68,16 @@
     if (products.length === 0) {
       catalogWrap.innerHTML = `
         <div class="setup-banner">
-          <div class="setup-banner__icon" aria-hidden="true">${UI.svgIcon("plus", 28)}</div>
+          <div class="setup-banner__icon" aria-hidden="true">${UI.svgIcon("box", 28)}</div>
           <div>
-            <h2>Your Product Catalog Is Ready — No Fake Products Added</h2>
+            <h2>Catalog Coming Soon</h2>
             <p>
-              To keep your store honest and clean, we did not add any fake products, fake prices, or fake reviews.
-              Click <strong>Add Your First Product</strong> to upload photos, set selling price &amp; MRP, choose any category, and enter stock quantity.
+              We are adding new small, medium, and large electronic &amp; electrical products to our Happy Electronics store. Check back soon or browse our departments above!
             </p>
           </div>
           <div class="setup-banner__actions">
-            <a href="admin.html?tab=add" class="btn btn--primary btn--lg">${UI.svgIcon("plus", 16)} Add Your First Product</a>
-            <a href="admin.html" class="btn btn--outline btn--lg">Open Admin Dashboard</a>
+            <a href="products.html" class="btn btn--primary btn--lg">Explore Catalog</a>
+            <a href="#contact" class="btn btn--outline btn--lg">Contact Store</a>
           </div>
         </div>`;
     } else {
@@ -108,7 +107,6 @@
               <p>Showing ${latest.length} of ${products.length} added products</p>
             </div>
             <div style="display:flex;gap:0.65rem;align-items:center;">
-              <a href="admin.html?tab=add" class="btn btn--outline btn--sm">${UI.svgIcon("plus", 14)} Add Product</a>
               <a href="products.html" class="link-sky">Browse all &rarr;</a>
             </div>
           </div>
@@ -128,14 +126,14 @@
     const contactEmail = S.getContactEmail(settings);
     const items = [
       { label: "Location", value: fullAddr, muted: !settings.streetAddress && !settings.landmark },
-      { label: "Phone", value: settings.phoneDisplay || "Add in Admin → Store Settings", muted: !settings.phoneDisplay },
+      { label: "Phone", value: settings.phoneDisplay || "Available in store", muted: !settings.phoneDisplay },
       {
         label: "Online Orders",
-        value: contactEmail || "Secure Order Form (Email Protected)",
-        href: contactEmail ? S.buildMailtoUrl({ subject: "Inquiry — Happy Electronics" }) : "cart.html",
+        value: contactEmail || "Secure Order Form",
+        href: contactEmail ? `mailto:${contactEmail}` : "cart.html",
         muted: false
       },
-      { label: "Opening Hours", value: settings.openingHours || "Add in Admin → Store Settings", muted: !settings.openingHours }
+      { label: "Opening Hours", value: settings.openingHours || "Visit store for timings", muted: !settings.openingHours }
     ];
 
     document.getElementById("homeContactStrip").innerHTML = items
@@ -149,10 +147,14 @@
       .join("");
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
     UI.renderHeader("home");
     UI.renderFooter();
     initHeroCarousel();
+    renderHomeSections();
+    await S.init();
+    UI.renderHeader("home");
+    UI.renderFooter();
     renderHomeSections();
   });
 })();

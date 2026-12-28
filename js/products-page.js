@@ -153,11 +153,10 @@
       empty.innerHTML = `
         <div class="empty-card">
           <div class="empty-card__icon">${UI.svgIcon("box", 28)}</div>
-          <h2>No products added yet</h2>
-          <p>This store starts with an empty catalog so no fake products or fake prices are displayed. Add your real products (with photos, MRP, selling price, description &amp; stock) from the Admin Dashboard.</p>
+          <h2>Catalog Coming Soon</h2>
+          <p>Products are being updated. Please check back shortly or browse our categories on the left.</p>
           <div class="empty-card__actions">
-            <a href="admin.html?tab=add" class="btn btn--primary">${UI.svgIcon("plus", 15)} Add Your First Product</a>
-            <a href="index.html" class="btn btn--outline">Back to Home</a>
+            <a href="index.html" class="btn btn--primary">Back to Home</a>
           </div>
         </div>`;
       return;
@@ -267,7 +266,11 @@
     UI.bindProductCardActions(document.getElementById("listingGrid"));
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
+    UI.renderHeader("products");
+    UI.renderFooter();
+    document.getElementById("listingCount").textContent = "Loading products...";
+    await S.init();
     UI.renderHeader("products");
     UI.renderFooter();
     bindEvents();

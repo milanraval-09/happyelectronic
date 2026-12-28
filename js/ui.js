@@ -64,11 +64,18 @@
 
     const helloName = account.name ? account.name.split(/\s+/)[0] : "Sign In / Profile";
 
+    const base = window.HE_BASE_PATH || "";
+    const isAdminMode = Boolean(window.HE_ADMIN_MODE);
+    const homeHref = `${base}index.html`;
+    const productsHref = `${base}products.html`;
+    const cartHref = `${base}cart.html`;
+    const accountHref = `${base}account.html`;
+
     mount.innerHTML = `
       <header class="amz-header" id="top">
         <div class="amz-header__main container-wide">
           <!-- Brand Logo -->
-          <a href="index.html" class="brand brand--light" aria-label="Happy Electronics Home">
+          <a href="${homeHref}" class="brand brand--light" aria-label="Happy Electronics Home">
             ${logoSvg(true)}
             <div class="brand__text">
               <span class="brand__name">HAPPY <span class="brand__accent">ELECTRONICS</span></span>
@@ -77,7 +84,7 @@
           </a>
 
           <!-- Delivery / Store Location -->
-          <a href="index.html#contact" class="hdr-loc" aria-label="Store location">
+          <a href="${homeHref}#contact" class="hdr-loc" aria-label="Store location">
             <span class="hdr-loc__icon">${svgIcon("pin", 16)}</span>
             <span class="hdr-loc__text">
               <small>Delivering to / Store</small>
@@ -86,7 +93,7 @@
           </a>
 
           <!-- Amazon-Style Search Bar -->
-          <form class="hdr-search" id="globalSearchForm" action="products.html" method="get" role="search">
+          <form class="hdr-search" id="globalSearchForm" action="${productsHref}" method="get" role="search">
             <select class="hdr-search__select" id="globalSearchCat" name="category" aria-label="Select category">
               <option value="all" ${currentCat === "all" ? "selected" : ""}>All</option>
               ${categories
@@ -111,39 +118,33 @@
             </button>
           </form>
 
-          <!-- Right Actions -->
+          <!-- Right Actions (100% Customer-Only on Public Site) -->
           <div class="hdr-actions">
-            <!-- Account Dropdown -->
-            <div class="hdr-account-wrap">
-              <a href="account.html" class="hdr-tool ${activePage === "account" ? "is-active" : ""}" id="accountLinkBtn">
-                <small>Hello, ${S.escapeHtml(helloName)}</small>
-                <strong>${svgIcon("user", 15)} <span>Account</span></strong>
-              </a>
-              <div class="hdr-dropdown" role="menu">
-                <a href="account.html" role="menuitem">My Profile &amp; Address</a>
-                <a href="account.html#orders" role="menuitem">My Orders</a>
-                <a href="cart.html" role="menuitem">Shopping Cart (${cartCount})</a>
-                <div class="hdr-dropdown__sep"></div>
-                <a href="admin.html" role="menuitem" class="hdr-dropdown__admin">
-                  ${svgIcon("settings", 14)} Admin Dashboard
-                </a>
-              </div>
-            </div>
-
-            <!-- Orders / Admin shortcut -->
-            <a href="admin.html" class="hdr-tool hdr-tool--admin ${activePage === "admin" ? "is-active" : ""}">
-              <small>Manage Store</small>
-              <strong>${svgIcon("box", 15)} <span>Admin</span></strong>
-            </a>
-
-            <!-- Cart -->
-            <a href="cart.html" class="hdr-cart ${activePage === "cart" ? "is-active" : ""}" aria-label="Shopping Cart">
-              <span class="hdr-cart__icon">
-                ${svgIcon("cart", 24)}
-                <span class="hdr-cart__badge" id="globalCartBadge">${cartCount}</span>
-              </span>
-              <span class="hdr-cart__label">Cart</span>
-            </a>
+            ${
+              isAdminMode
+                ? `<a href="${homeHref}" class="hdr-tool">
+                    <small>Public Store</small>
+                    <strong>${svgIcon("chevLeft", 15)} <span>View Shop</span></strong>
+                  </a>`
+                : `<div class="hdr-account-wrap">
+                    <a href="${accountHref}" class="hdr-tool ${activePage === "account" ? "is-active" : ""}" id="accountLinkBtn">
+                      <small>Hello, ${S.escapeHtml(helloName)}</small>
+                      <strong>${svgIcon("user", 15)} <span>Account</span></strong>
+                    </a>
+                    <div class="hdr-dropdown" role="menu">
+                      <a href="${accountHref}" role="menuitem">My Profile &amp; Address</a>
+                      <a href="${accountHref}#orders" role="menuitem">My Orders</a>
+                      <a href="${cartHref}" role="menuitem">Shopping Cart (${cartCount})</a>
+                    </div>
+                  </div>
+                  <a href="${cartHref}" class="hdr-cart ${activePage === "cart" ? "is-active" : ""}" aria-label="Shopping Cart">
+                    <span class="hdr-cart__icon">
+                      ${svgIcon("cart", 24)}
+                      <span class="hdr-cart__badge" id="globalCartBadge">${cartCount}</span>
+                    </span>
+                    <span class="hdr-cart__label">Cart</span>
+                  </a>`
+            }
 
             <!-- Mobile Hamburger -->
             <button type="button" class="hdr-menu-btn" id="globalMenuBtn" aria-label="Open menu" aria-expanded="false">
@@ -152,23 +153,22 @@
           </div>
         </div>
 
-        <!-- Secondary Sub-Nav Bar -->
+        <!-- Secondary Sub-Nav Bar (Customer-Only) -->
         <nav class="amz-subnav" aria-label="Main navigation">
           <div class="container-wide amz-subnav__inner">
-            <a href="index.html" class="subnav-link ${activePage === "home" ? "is-active" : ""}">Home</a>
-            <a href="products.html" class="subnav-link ${activePage === "products" ? "is-active" : ""}">All Products</a>
+            <a href="${homeHref}" class="subnav-link ${activePage === "home" ? "is-active" : ""}">Home</a>
+            <a href="${productsHref}" class="subnav-link ${activePage === "products" ? "is-active" : ""}">All Products</a>
             ${categories
               .slice(0, 3)
               .map(
                 (c) =>
-                  `<a href="products.html?category=${encodeURIComponent(c.id)}" class="subnav-link ${
+                  `<a href="${productsHref}?category=${encodeURIComponent(c.id)}" class="subnav-link ${
                     activePage === "products" && currentCat === c.id ? "is-active" : ""
                   }">${S.escapeHtml(c.name)}</a>`
               )
               .join("")}
-            <a href="index.html#about" class="subnav-link">About</a>
-            <a href="index.html#contact" class="subnav-link">Contact</a>
-            <a href="admin.html" class="subnav-link subnav-link--highlight">Admin Panel</a>
+            <a href="${homeHref}#about" class="subnav-link">About</a>
+            <a href="${homeHref}#contact" class="subnav-link">Contact</a>
           </div>
         </nav>
 
@@ -190,22 +190,21 @@
           <div class="mob-drawer__body">
             <div class="mob-drawer__section">
               <div class="mob-drawer__label">Navigation</div>
-              <a href="index.html">Home</a>
-              <a href="products.html">All Products</a>
-              <a href="cart.html">Shopping Cart (${cartCount})</a>
-              <a href="account.html">My Account &amp; Orders</a>
-              <a href="admin.html" class="is-admin">Admin Dashboard (Manage Products)</a>
+              <a href="${homeHref}">Home</a>
+              <a href="${productsHref}">All Products</a>
+              <a href="${cartHref}">Shopping Cart (${cartCount})</a>
+              <a href="${accountHref}">My Account &amp; Orders</a>
             </div>
             <div class="mob-drawer__section">
               <div class="mob-drawer__label">Shop by Category</div>
               ${categories
-                .map((c) => `<a href="products.html?category=${encodeURIComponent(c.id)}">${S.escapeHtml(c.name)}</a>`)
+                .map((c) => `<a href="${productsHref}?category=${encodeURIComponent(c.id)}">${S.escapeHtml(c.name)}</a>`)
                 .join("")}
             </div>
             <div class="mob-drawer__section">
               <div class="mob-drawer__label">Store</div>
-              <a href="index.html#about">About Us</a>
-              <a href="index.html#contact">Contact Us</a>
+              <a href="${homeHref}#about">About Us</a>
+              <a href="${homeHref}#contact">Contact Us</a>
             </div>
           </div>
         </aside>
@@ -246,6 +245,12 @@
     const settings = S.getSettings();
     const categories = S.getCategories();
 
+    const base = window.HE_BASE_PATH || "";
+    const homeHref = `${base}index.html`;
+    const productsHref = `${base}products.html`;
+    const cartHref = `${base}cart.html`;
+    const accountHref = `${base}account.html`;
+
     mount.innerHTML = `
       <footer class="amz-footer">
         <a href="#top" class="footer-top-btn">
@@ -253,7 +258,7 @@
         </a>
         <div class="container footer-grid">
           <div class="footer-brand">
-            <a href="index.html" class="brand brand--light">
+            <a href="${homeHref}" class="brand brand--light">
               ${logoSvg(true)}
               <div class="brand__text">
                 <span class="brand__name">HAPPY <span class="brand__accent">ELECTRONICS</span></span>
@@ -261,7 +266,7 @@
               </div>
             </a>
             <p class="footer-brand__text">
-              Your independent online storefront for small and large electronics, home appliances, and everyday accessories — managed locally in ${S.escapeHtml(settings.city || "Palanpur")}, ${S.escapeHtml(settings.state || "Gujarat")}.
+              Your online destination for small, medium, and large electronics, electrical fittings, spare parts, and home appliances in ${S.escapeHtml(settings.city || "Palanpur")}, ${S.escapeHtml(settings.state || "Gujarat")}.
             </p>
           </div>
 
@@ -271,7 +276,7 @@
               ${categories
                 .slice(0, 6)
                 .map(
-                  (c) => `<li><a href="products.html?category=${encodeURIComponent(c.id)}">${S.escapeHtml(c.name)}</a></li>`
+                  (c) => `<li><a href="${productsHref}?category=${encodeURIComponent(c.id)}">${S.escapeHtml(c.name)}</a></li>`
                 )
                 .join("")}
             </ul>
@@ -280,11 +285,10 @@
           <div class="footer-col">
             <h4>Quick Links</h4>
             <ul>
-              <li><a href="index.html">Home</a></li>
-              <li><a href="products.html">All Products</a></li>
-              <li><a href="cart.html">Shopping Cart</a></li>
-              <li><a href="account.html">My Account &amp; Orders</a></li>
-              <li><a href="admin.html">Admin Dashboard</a></li>
+              <li><a href="${homeHref}">Home</a></li>
+              <li><a href="${productsHref}">All Products</a></li>
+              <li><a href="${cartHref}">Shopping Cart</a></li>
+              <li><a href="${accountHref}">My Account &amp; Orders</a></li>
             </ul>
           </div>
 
@@ -296,7 +300,7 @@
               ${
                 settings.phoneDisplay
                   ? `<li><strong>Phone:</strong> ${S.escapeHtml(settings.phoneDisplay)}</li>`
-                  : `<li class="footer-muted">Phone: Set in Admin &rarr; Store Settings</li>`
+                  : ""
               }
               ${
                 S.getContactEmail(settings)
@@ -310,7 +314,7 @@
         <div class="footer-bottom">
           <div class="container footer-bottom__inner">
             <p>&copy; ${new Date().getFullYear()} ${S.escapeHtml(settings.storeName || "Happy Electronics")}, ${S.escapeHtml(settings.locationShort || "Palanpur, Gujarat, India")}.</p>
-            <p>Original brand storefront. Demo data saved locally in your browser.</p>
+            <p>All rights reserved.</p>
           </div>
         </div>
       </footer>
@@ -709,7 +713,7 @@
       const message = getMessage();
       const totals = S.computeTotals(validItems);
       S.saveAccount({ ...S.getAccount(), ...customer, area: "" });
-      const orderRes = S.recordOrder({
+      const orderRes = await S.recordOrderAsync({
         items: validItems.map(({ id, qty }) => {
           const p = S.getProductById(id);
           return { id, name: p ? p.name : "Product", qty, price: p && S.hasValidPrice(p) ? p.price : null };
@@ -738,12 +742,11 @@
         resultEl.innerHTML = `
           <div class="wa-ready-box" style="margin-bottom:0.65rem;">
             <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} sent successfully!</strong>
-            <span>Happy Electronics has received your order details by email and will contact you shortly.</span>
+            <span>Happy Electronics has received your order details and will contact you shortly.</span>
           </div>`;
         toast("Order sent successfully!", "success");
       } else {
-        S.updateOrderStatus(orderRes.order?.id, "Send Failed — Retry");
-        errorEl.textContent = sendRes.error || "Could not send order. Please try again or click Copy Details.";
+        errorEl.textContent = sendRes.error || "Could not send order email. Please try again or click Copy Details.";
         errorEl.hidden = false;
       }
     });

@@ -52,7 +52,10 @@
       .join("");
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
+    UI.renderHeader("account");
+    UI.renderFooter();
+    await S.init();
     UI.renderHeader("account");
     UI.renderFooter();
 

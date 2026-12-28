@@ -1,0 +1,4 @@
+# Ignore local SQL containing admin email policy so it stays private
+supabase-setup.sql
+.DS_Store
+Thumbs.db

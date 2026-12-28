@@ -18,7 +18,7 @@
           <p>Browse your Happy Electronics catalog and add items to calculate totals and send an order via Email.</p>
           <div class="empty-card__actions">
             <a href="products.html" class="btn btn--primary">Browse Products</a>
-            <a href="admin.html?tab=add" class="btn btn--outline">Add Products (Admin)</a>
+            <a href="index.html" class="btn btn--outline">Back to Home</a>
           </div>
         </div>`;
       return;
@@ -300,7 +300,7 @@
       const customer = { name, phone, address };
       S.saveAccount({ ...S.getAccount(), name, phone, address, area: "" });
 
-      const orderRes = S.recordOrder({
+      const orderRes = await S.recordOrderAsync({
         items: currentItems,
         totals,
         customer,
@@ -339,7 +339,6 @@
         });
         UI.toast("Order email sent successfully!", "success");
       } else {
-        S.updateOrderStatus(orderRes.order?.id, "Send Failed — Retry");
         errorBox.textContent = sendRes.error || "Could not send order email. Please try again or use Copy Order Message.";
         errorBox.hidden = false;
         UI.toast("Could not send order email", "error");
@@ -351,7 +350,10 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
+    UI.renderHeader("cart");
+    UI.renderFooter();
+    await S.init();
     UI.renderHeader("cart");
     UI.renderFooter();
     renderCart();

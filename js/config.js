@@ -1,15 +1,19 @@
 /**
  * =============================================================================
- * HAPPY ELECTRONICS — DEFAULT STORE CONFIGURATION
+ * HAPPY ELECTRONICS — PUBLIC STORE & SUPABASE CONFIGURATION
  * =============================================================================
- * You can edit these defaults here OR update them directly from the
- * Admin Dashboard -> Store Settings (saved in your browser's localStorage).
- *
- * IMPORTANT:
- * - Orders & inquiries are delivered automatically via Web3Forms so your real
- *   email address stays completely hidden from the public website code.
+ * NOTE:
+ * - Only PUBLIC frontend keys live here (Project URL, Publishable Key, Web3Forms Key).
+ * - NEVER put database passwords or secret/service_role keys in this file!
+ * - Real write/edit/delete security is enforced by Supabase Row Level Security (RLS).
  * - Do NOT enter fake phone numbers, fake products, fake prices, or fake reviews.
  */
+
+window.SUPABASE_CONFIG = {
+  url: "https://wypuvyxlxdrupgbfjaxf.supabase.co",
+  publishableKey: "sb_publishable_ObgJQEOs5ixmNfoSLk6tGQ__fqt0SFi",
+  storageBucket: "product-images"
+};
 
 window.DEFAULT_STORE_CONFIG = {
   storeName: "Happy Electronics",
@@ -20,12 +24,12 @@ window.DEFAULT_STORE_CONFIG = {
   country: "India",
 
   /**
-   * Automatic Order Email Delivery (Web3Forms — keeps your real email hidden!)
+   * Automatic Order Email Delivery (Web3Forms — keeps real email hidden)
    */
   web3formsAccessKey: "6be4d5f6-bb5a-4dba-9242-1880783187a2",
 
   /**
-   * Optional Store Contact Details (leave "" to keep private / editable placeholder)
+   * Optional Public Store Contact Details (editable inside private Admin Panel)
    */
   phoneDisplay: "",
   email: "",
@@ -34,19 +38,15 @@ window.DEFAULT_STORE_CONFIG = {
   pincode: "",
   openingHours: "",
 
-  /**
-   * Pricing Display
-   */
   currencySymbol: "₹",
   currencyLocale: "en-IN",
   priceOnRequestLabel: "Price on Request",
-  announcementText: "Welcome to Happy Electronics, Palanpur — Shop Small & Large Electronics with Easy Email Ordering"
+  announcementText: "Welcome to Happy Electronics, Palanpur — Shop Small, Medium & Large Electronics & Electricals"
 };
 
 /**
- * DEFAULT MULTI-CATEGORY ELECTRONICS & ELECTRICAL MARKETPLACE
- * Covers small, medium, and large products — never restricted to predefined types.
- * Admin can create unlimited custom categories AND subcategories from the Admin Dashboard.
+ * Fallback starter categories used only before Supabase tables are initialized.
+ * Once `supabase-setup.sql` is run, categories & subcategories load live from Supabase.
  */
 window.DEFAULT_CATEGORIES = [
   {

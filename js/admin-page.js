@@ -1,3 +1,12 @@
+/**
+ * =============================================================================
+ * HAPPY ELECTRONICS — PRIVATE ADMIN PANEL (SUPABASE AUTH + LIVE CLOUD CRUD)
+ * =============================================================================
+ * Protected by real Supabase Auth login + PostgreSQL Row Level Security (RLS).
+ * Even if someone knows the /admin/ URL, they cannot read orders or modify
+ * products, categories, photos, or settings without signing in as Admin.
+ */
+
 (() => {
   "use strict";
 
@@ -6,31 +15,50 @@
 
   let uploadedPhotos = [];
   let specRows = [];
+  let isUploading = false;
 
-  function switchTab(tabName) {
+  function showApp(session) {
+    const loginGate = document.getElementById("adminLoginGate");
+    const appWrap = document.getElementById("adminAppWrap");
+    if (session && session.user) {
+      loginGate.hidden = true;
+      appWrap.hidden = false;
+      document.getElementById("adminUserLabel").textContent = session.user.email || "Admin";
+      const status = S.getSyncStatus();
+      const badge = document.getElementById("adminSyncBadge");
+      const notice = document.getElementById("dbSetupNotice");
+      if (status.ready) {
+        badge.textContent = "Live Cloud Connected";
+        badge.className = "stock-pill stock-pill--in";
+        notice.hidden = true;
+      } else {
+        badge.textContent = "Setup Needed";
+        badge.className = "stock-pill stock-pill--low";
+        document.getElementById("dbSetupNoticeText").textContent = status.error || "Run supabase-setup.sql inside Supabase SQL Editor once.";
+        notice.hidden = false;
+      }
+    } else {
+      loginGate.hidden = false;
+      appWrap.hidden = true;
+    }
+  }
+
+  async function switchTab(tabName) {
     const tabs = ["overview", "products", "add", "categories", "orders", "settings"];
     const target = tabs.includes(tabName) ? tabName : "overview";
-
-    tabs.forEach((t) => {
-      document.getElementById(`tab-${t}`).hidden = t !== target;
-    });
-    document.querySelectorAll("#adminTabs button").forEach((b) => {
-      b.classList.toggle("is-active", b.dataset.tab === target);
-    });
+    tabs.forEach((t) => { document.getElementById(`tab-${t}`).hidden = t !== target; });
+    document.querySelectorAll("#adminTabs button").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === target));
 
     if (target === "overview") renderOverview();
     if (target === "products") renderProductsTable();
     if (target === "add") refreshCategorySelects();
     if (target === "categories") renderCategoriesTab();
-    if (target === "orders") renderOrdersTab();
+    if (target === "orders") {
+      document.getElementById("adminOrdersMount").innerHTML = `<p style="color:var(--text-500);">Loading live orders...</p>`;
+      await S.fetchAdminOrdersAsync();
+      renderOrdersTab();
+    }
     if (target === "settings") loadSettingsForm();
-    updateStorageMeter();
-  }
-
-  function updateStorageMeter() {
-    const usage = S.getStorageUsage();
-    document.getElementById("storageText").textContent = `${usage.usedKB} KB / ~${usage.approxLimitKB} KB (${usage.pct}%)`;
-    document.getElementById("storageBarFill").style.width = `${usage.pct}%`;
   }
 
   function refreshSubcategorySelect(selectedSub = "") {
@@ -41,11 +69,7 @@
     subSel.innerHTML = `<option value="">None / General</option>` + subs
       .map((s) => `<option value="${S.escapeHtml(s.id)}">${S.escapeHtml(s.name)}</option>`)
       .join("");
-    if (selectedSub && subs.some((s) => s.id === selectedSub)) {
-      subSel.value = selectedSub;
-    } else {
-      subSel.value = "";
-    }
+    subSel.value = selectedSub && subs.some((s) => s.id === selectedSub) ? selectedSub : "";
   }
 
   function refreshCategorySelects() {
@@ -53,9 +77,7 @@
     const pfCat = document.getElementById("pfCategory");
     const prevPf = pfCat.value;
     const prevSub = document.getElementById("pfSubcategory")?.value || "";
-    pfCat.innerHTML = cats
-      .map((c) => `<option value="${S.escapeHtml(c.id)}">${S.escapeHtml(c.name)}</option>`)
-      .join("");
+    pfCat.innerHTML = cats.map((c) => `<option value="${S.escapeHtml(c.id)}">${S.escapeHtml(c.name)}</option>`).join("");
     if (prevPf && cats.some((c) => c.id === prevPf)) pfCat.value = prevPf;
     refreshSubcategorySelect(prevSub);
 
@@ -71,7 +93,7 @@
   function renderOverview() {
     const products = S.getProducts();
     const cats = S.getCategories();
-    const orders = S.getOrders();
+    const orders = S.getAdminOrders();
     const totalUnits = products.reduce((sum, p) => sum + (Number(p.stock) || 0), 0);
     const lowStock = products.filter((p) => p.stock > 0 && p.stock <= 3).length;
     const outStock = products.filter((p) => (Number(p.stock) || 0) === 0).length;
@@ -82,15 +104,15 @@
       <div class="stat-card stat-card--warn"><small>Low Stock (&le;3)</small><strong>${lowStock}</strong></div>
       <div class="stat-card stat-card--danger"><small>Out of Stock</small><strong>${outStock}</strong></div>
       <div class="stat-card"><small>Categories</small><strong>${cats.length}</strong></div>
-      <div class="stat-card"><small>Saved Orders</small><strong>${orders.length}</strong></div>
+      <div class="stat-card"><small>Live Orders</small><strong>${orders.length}</strong></div>
     `;
 
     const recentMount = document.getElementById("overviewRecentMount");
     if (products.length === 0) {
       recentMount.innerHTML = `
         <div class="empty-card" style="padding:2rem 1rem;">
-          <h3>No products added yet</h3>
-          <p>Click <strong>+ Add New Product</strong> above to upload your first product with photos, price, MRP, and stock.</p>
+          <h3>No products yet</h3>
+          <p>Click <strong>+ Add New Product</strong> to add your first live product to Supabase.</p>
         </div>`;
       return;
     }
@@ -101,6 +123,7 @@
   /* ==================== MANAGE PRODUCTS TABLE ==================== */
   function buildProductsTableHtml(list) {
     const settings = S.getSettings();
+    const base = window.HE_BASE_PATH || "";
     return `
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -148,15 +171,15 @@
                   <td>${priceTxt}</td>
                   <td>
                     <div class="admin-inline-stock">
-                      <button type="button" class="btn btn--outline btn--sm" data-stk-dec="${S.escapeHtml(p.id)}" aria-label="Decrease stock">&minus;</button>
-                      <input type="number" min="0" value="${st.qty}" data-stk-input="${S.escapeHtml(p.id)}" aria-label="Stock for ${S.escapeHtml(p.name)}" />
-                      <button type="button" class="btn btn--outline btn--sm" data-stk-inc="${S.escapeHtml(p.id)}" aria-label="Increase stock">+</button>
+                      <button type="button" class="btn btn--outline btn--sm" data-stk-dec="${S.escapeHtml(p.id)}">&minus;</button>
+                      <input type="number" min="0" value="${st.qty}" data-stk-input="${S.escapeHtml(p.id)}" />
+                      <button type="button" class="btn btn--outline btn--sm" data-stk-inc="${S.escapeHtml(p.id)}">+</button>
                     </div>
                   </td>
                   <td><span class="stock-pill stock-pill--${st.status}">${S.escapeHtml(st.label)}</span></td>
                   <td>
                     <div class="admin-row-actions">
-                      <a href="product.html?id=${encodeURIComponent(p.id)}" class="btn btn--outline btn--sm" title="View Product">View</a>
+                      <a href="${base}product.html?id=${encodeURIComponent(p.id)}" target="_blank" class="btn btn--outline btn--sm">View</a>
                       <button type="button" class="btn btn--outline btn--sm" data-edit-prod="${S.escapeHtml(p.id)}">Edit</button>
                       <button type="button" class="btn btn--danger-outline btn--sm" data-del-prod="${S.escapeHtml(p.id)}">Delete</button>
                     </div>
@@ -173,7 +196,6 @@
     refreshCategorySelects();
     const q = (document.getElementById("adminSearchInput").value || "").trim().toLowerCase();
     const cat = document.getElementById("adminCatFilter").value || "all";
-
     const list = S.getProducts().filter((p) => {
       if (cat !== "all" && p.category !== cat) return false;
       if (q) {
@@ -185,53 +207,39 @@
 
     const mount = document.getElementById("adminProductsMount");
     if (list.length === 0) {
-      mount.innerHTML = `
-        <div class="empty-card" style="padding:2rem 1rem;">
-          <h3>No products found</h3>
-          <p>Add a new product or clear your search filter.</p>
-          <button type="button" class="btn btn--primary btn--sm" id="emptyAddBtn">+ Add Product</button>
-        </div>`;
-      document.getElementById("emptyAddBtn")?.addEventListener("click", () => {
-        resetProductForm();
-        switchTab("add");
-      });
+      mount.innerHTML = `<div class="empty-card" style="padding:2rem 1rem;"><h3>No products found</h3><p>Add a new product or clear your search filter.</p></div>`;
       return;
     }
-
     mount.innerHTML = buildProductsTableHtml(list);
     bindTableActions(mount);
   }
 
   function bindTableActions(root) {
+    const saveStock = async (id, nextQty) => {
+      const res = await S.updateProductStockAsync(id, nextQty);
+      if (res.ok) {
+        UI.toast("Stock updated live!", "success");
+        renderProductsTable();
+        renderOverview();
+      } else {
+        UI.toast(res.error || "Failed to update stock", "error");
+      }
+    };
+
     root.querySelectorAll("[data-stk-dec]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = S.getProductById(btn.dataset.stkDec);
-        if (!p) return;
-        S.updateProductStock(p.id, Math.max(0, (p.stock || 0) - 1));
-        UI.toast(`Updated stock for "${p.name}"`);
-        renderProductsTable();
-        renderOverview();
+        if (p) saveStock(p.id, Math.max(0, (p.stock || 0) - 1));
       });
     });
     root.querySelectorAll("[data-stk-inc]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = S.getProductById(btn.dataset.stkInc);
-        if (!p) return;
-        S.updateProductStock(p.id, (p.stock || 0) + 1);
-        UI.toast(`Updated stock for "${p.name}"`);
-        renderProductsTable();
-        renderOverview();
+        if (p) saveStock(p.id, (p.stock || 0) + 1);
       });
     });
     root.querySelectorAll("[data-stk-input]").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        const p = S.getProductById(inp.dataset.stkInput);
-        if (!p) return;
-        S.updateProductStock(p.id, Math.max(0, Number(inp.value) || 0));
-        UI.toast(`Stock saved for "${p.name}"`);
-        renderProductsTable();
-        renderOverview();
-      });
+      inp.addEventListener("change", () => saveStock(inp.dataset.stkInput, Math.max(0, Number(inp.value) || 0)));
     });
     root.querySelectorAll("[data-edit-prod]").forEach((btn) => {
       btn.addEventListener("click", () => loadProductForEdit(btn.dataset.editProd));
@@ -242,35 +250,34 @@
         if (!p) return;
         const ok = await UI.showConfirmModal({
           title: `Delete "${p.name}"?`,
-          message: "This will permanently remove the product from your local store catalog.",
+          message: "This will permanently remove the product from the live customer store.",
           confirmLabel: "Delete Product",
           danger: true
         });
         if (ok) {
-          S.deleteProduct(p.id);
-          UI.refreshCartBadge();
-          UI.toast("Product deleted");
-          renderProductsTable();
-          renderOverview();
-          updateStorageMeter();
+          const res = await S.deleteProductAsync(p.id);
+          if (res.ok) {
+            UI.toast("Product deleted", "success");
+            renderProductsTable();
+            renderOverview();
+          } else {
+            UI.toast(res.error || "Could not delete product", "error");
+          }
         }
       });
     });
   }
 
-  /* ==================== ADD / EDIT PRODUCT FORM ==================== */
+  /* ==================== ADD / EDIT PRODUCT ==================== */
   function renderPhotoPreviews() {
     const wrap = document.getElementById("photoPreviews");
-    if (uploadedPhotos.length === 0) {
-      wrap.innerHTML = "";
-      return;
-    }
+    if (uploadedPhotos.length === 0) { wrap.innerHTML = ""; return; }
     wrap.innerHTML = uploadedPhotos
       .map(
         (src, i) => `
         <div class="photo-thumb ${i === 0 ? "is-cover" : ""}">
           ${i === 0 ? `<span class="photo-thumb__tag">Cover</span>` : ""}
-          <img src="${S.escapeHtml(src)}" alt="Preview ${i + 1}" />
+          <img src="${S.escapeHtml(S.resolveAssetUrl(src))}" alt="Preview ${i + 1}" />
           <div class="photo-thumb__btns">
             ${i > 0 ? `<button type="button" data-make-cover="${i}">Cover</button>` : ""}
             <button type="button" class="del" data-del-photo="${i}">Remove</button>
@@ -281,8 +288,7 @@
 
     wrap.querySelectorAll("[data-make-cover]").forEach((b) => {
       b.addEventListener("click", () => {
-        const idx = Number(b.dataset.makeCover);
-        const [item] = uploadedPhotos.splice(idx, 1);
+        const [item] = uploadedPhotos.splice(Number(b.dataset.makeCover), 1);
         uploadedPhotos.unshift(item);
         renderPhotoPreviews();
       });
@@ -307,19 +313,9 @@
         </div>`
       )
       .join("");
-
-    mount.querySelectorAll("[data-spec-k]").forEach((inp) => {
-      inp.addEventListener("input", () => { specRows[Number(inp.dataset.specK)].k = inp.value; });
-    });
-    mount.querySelectorAll("[data-spec-v]").forEach((inp) => {
-      inp.addEventListener("input", () => { specRows[Number(inp.dataset.specV)].v = inp.value; });
-    });
-    mount.querySelectorAll("[data-spec-del]").forEach((b) => {
-      b.addEventListener("click", () => {
-        specRows.splice(Number(b.dataset.specDel), 1);
-        renderSpecRows();
-      });
-    });
+    mount.querySelectorAll("[data-spec-k]").forEach((inp) => inp.addEventListener("input", () => { specRows[Number(inp.dataset.specK)].k = inp.value; }));
+    mount.querySelectorAll("[data-spec-v]").forEach((inp) => inp.addEventListener("input", () => { specRows[Number(inp.dataset.specV)].v = inp.value; }));
+    mount.querySelectorAll("[data-spec-del]").forEach((b) => b.addEventListener("click", () => { specRows.splice(Number(b.dataset.specDel), 1); renderSpecRows(); }));
   }
 
   function resetProductForm() {
@@ -334,6 +330,7 @@
     specRows = [];
     renderPhotoPreviews();
     renderSpecRows();
+    refreshSubcategorySelect("");
   }
 
   function loadProductForEdit(id) {
@@ -366,25 +363,31 @@
 
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []);
-    if (files.length === 0) return;
+    if (files.length === 0 || isUploading) return;
+    isUploading = true;
+    const dzText = document.getElementById("dropzoneText");
+    const origText = dzText.textContent;
+    dzText.textContent = `Uploading ${files.length} photo(s) to cloud...`;
 
     let added = 0;
     for (const file of files) {
-      try {
-        const dataUrl = await S.compressImageFile(file, 960, 0.78);
-        uploadedPhotos.push(dataUrl);
+      const res = await S.uploadProductImageAsync(file);
+      if (res.ok) {
+        uploadedPhotos.push(res.url);
         added++;
-      } catch (err) {
-        UI.toast(err.message || "Could not process image", "error");
+      } else {
+        UI.toast(res.error || "Photo upload failed", "error");
       }
     }
+    dzText.textContent = origText;
+    isUploading = false;
     if (added > 0) {
       renderPhotoPreviews();
-      UI.toast(`Added ${added} photo(s)!`, "success");
+      UI.toast(`Uploaded ${added} photo(s) to cloud!`, "success");
     }
   }
 
-  /* ==================== CATEGORIES & SUBCATEGORIES TAB ==================== */
+  /* ==================== CATEGORIES TAB ==================== */
   function renderCategoriesTab() {
     const cats = S.getCategories();
     const products = S.getProducts();
@@ -393,12 +396,10 @@
         const count = products.filter((p) => p.category === c.id).length;
         const subs = Array.isArray(c.subcategories) ? c.subcategories : [];
         const subsHtml = subs.length
-          ? subs
-              .map((s) => {
-                const sCount = products.filter((p) => p.category === c.id && p.subcategory === s.id).length;
-                return `<span class="sub-chip">${S.escapeHtml(s.name)}${sCount ? ` (${sCount})` : ""} <button type="button" data-del-sub="${S.escapeHtml(c.id)}|${S.escapeHtml(s.id)}" aria-label="Delete ${S.escapeHtml(s.name)}" ${sCount > 0 ? "disabled title='Remove products in this subcategory first'" : ""}>&times;</button></span>`;
-              })
-              .join("")
+          ? subs.map((s) => {
+              const sCount = products.filter((p) => p.category === c.id && p.subcategory === s.id).length;
+              return `<span class="sub-chip">${S.escapeHtml(s.name)}${sCount ? ` (${sCount})` : ""} <button type="button" data-del-sub="${S.escapeHtml(c.id)}|${S.escapeHtml(s.id)}" ${sCount > 0 ? "disabled" : ""}>&times;</button></span>`;
+            }).join("")
           : `<span style="font-size:0.78rem;color:var(--text-400);">No subcategories yet</span>`;
 
         return `
@@ -408,7 +409,7 @@
                 <strong>${S.escapeHtml(c.name)}</strong>
                 <div style="font-size:0.76rem;color:var(--text-500);">${count} product(s) &bull; ${subs.length} subcategor${subs.length === 1 ? "y" : "ies"}</div>
               </div>
-              <button type="button" class="btn btn--danger-outline btn--sm" data-del-cat="${S.escapeHtml(c.id)}" ${count > 0 ? "disabled title='Remove products in this category first'" : ""}>Delete</button>
+              <button type="button" class="btn btn--danger-outline btn--sm" data-del-cat="${S.escapeHtml(c.id)}" ${count > 0 ? "disabled" : ""}>Delete</button>
             </div>
             <div class="sub-chip-list">${subsHtml}</div>
             <form class="sub-add-inline" data-add-sub-form="${S.escapeHtml(c.id)}">
@@ -416,54 +417,44 @@
               <button type="submit" class="btn btn--outline btn--sm">+ Add</button>
             </form>
           </div>`;
-      })
-      .join("");
+      }).join("");
 
     document.querySelectorAll("[data-del-cat]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        S.deleteCategory(btn.dataset.delCat);
-        UI.renderHeader("admin");
-        renderCategoriesTab();
-        refreshCategorySelects();
-        UI.toast("Category deleted");
+      btn.addEventListener("click", async () => {
+        const res = await S.deleteCategoryAsync(btn.dataset.delCat);
+        if (res.ok) { UI.renderHeader("admin"); renderCategoriesTab(); refreshCategorySelects(); UI.toast("Category deleted"); }
+        else UI.toast(res.error || "Could not delete category", "error");
       });
     });
 
     document.querySelectorAll("[data-del-sub]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const [catId, subId] = btn.dataset.delSub.split("|");
-        S.deleteSubcategory(catId, subId);
-        renderCategoriesTab();
-        refreshCategorySelects();
-        UI.toast("Subcategory deleted");
+        const res = await S.deleteSubcategoryAsync(catId, subId);
+        if (res.ok) { renderCategoriesTab(); refreshCategorySelects(); UI.toast("Subcategory deleted"); }
+        else UI.toast(res.error || "Could not delete subcategory", "error");
       });
     });
 
     document.querySelectorAll("[data-add-sub-form]").forEach((form) => {
-      form.addEventListener("submit", (e) => {
+      form.addEventListener("submit", async (e) => {
         e.preventDefault();
         const input = form.querySelector("input");
-        const res = S.addSubcategory(form.dataset.addSubForm, input.value);
-        if (res.ok) {
-          UI.toast(`Added subcategory "${res.subcategory.name}"!`, "success");
-          renderCategoriesTab();
-          refreshCategorySelects();
-        } else {
-          UI.toast(res.error || "Could not add subcategory", "error");
-        }
+        const res = await S.addSubcategoryAsync(form.dataset.addSubForm, input.value);
+        if (res.ok) { UI.toast(`Added "${res.subcategory.name}"!`, "success"); renderCategoriesTab(); refreshCategorySelects(); }
+        else UI.toast(res.error || "Could not add subcategory", "error");
       });
     });
   }
 
   /* ==================== ORDERS TAB ==================== */
   function renderOrdersTab() {
-    const orders = S.getOrders();
+    const orders = S.getAdminOrders();
     const settings = S.getSettings();
     document.getElementById("adminOrderCount").textContent = `${orders.length} order(s)`;
     const mount = document.getElementById("adminOrdersMount");
-
     if (orders.length === 0) {
-      mount.innerHTML = `<div class="empty-card" style="padding:2rem 1rem;"><h3>No orders logged yet</h3><p>Orders initiated from the Cart page will appear here.</p></div>`;
+      mount.innerHTML = `<div class="empty-card" style="padding:2rem 1rem;"><h3>No customer orders yet</h3><p>Orders submitted on the storefront appear here live.</p></div>`;
       return;
     }
 
@@ -477,11 +468,12 @@
               <div>
                 <strong>#${S.escapeHtml(o.id)}</strong> • ${S.escapeHtml(o.customer?.name || "Customer")}
                 <div style="font-size:0.78rem;color:var(--text-500);">${S.escapeHtml(dt)} ${o.customer?.phone ? `• ${S.escapeHtml(o.customer.phone)}` : ""}</div>
+                ${o.customer?.address ? `<div style="font-size:0.78rem;color:var(--text-700);">Address: ${S.escapeHtml(o.customer.address)} (${S.escapeHtml(o.preference || "")})</div>` : ""}
               </div>
               <div style="display:flex;align-items:center;gap:0.5rem;">
                 <strong>${S.escapeHtml(o.totals ? S.formatTotalsLabel(o.totals, settings) : "—")}</strong>
                 <select data-order-status="${S.escapeHtml(o.id)}" style="padding:0.3rem 0.5rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.8rem;font-weight:600;">
-                  ${["Sent via Email", "Confirmed", "Completed", "Cancelled"]
+                  ${["Sent via Email", "New Order", "Confirmed", "Completed", "Cancelled"]
                     .map((s) => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`)
                     .join("")}
                 </select>
@@ -489,13 +481,12 @@
             </div>
             <div style="font-size:0.86rem;color:var(--text-700);">${itemsTxt}</div>
           </div>`;
-      })
-      .join("");
+      }).join("");
 
     mount.querySelectorAll("[data-order-status]").forEach((sel) => {
-      sel.addEventListener("change", () => {
-        S.updateOrderStatus(sel.dataset.orderStatus, sel.value);
-        UI.toast("Order status updated", "success");
+      sel.addEventListener("change", async () => {
+        const res = await S.updateOrderStatusAsync(sel.dataset.orderStatus, sel.value);
+        UI.toast(res.ok ? "Order status updated!" : res.error || "Update failed", res.ok ? "success" : "error");
       });
     });
   }
@@ -504,7 +495,7 @@
   function loadSettingsForm() {
     const st = S.getSettings();
     document.getElementById("stStoreName").value = st.storeName || "";
-    document.getElementById("stWeb3Key").value = st.web3formsAccessKey || "";
+    document.getElementById("stAnnouncement").value = st.announcementText || "";
     document.getElementById("stPhone").value = st.phoneDisplay || "";
     document.getElementById("stEmail").value = st.email || "";
     document.getElementById("stStreet").value = st.streetAddress || "";
@@ -512,14 +503,56 @@
     document.getElementById("stHours").value = st.openingHours || "";
   }
 
-  /* ==================== BIND EVENTS ==================== */
+  /* ==================== EVENTS ==================== */
   function bindEvents() {
+    // Login form
+    document.getElementById("adminLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+      const errBox = document.getElementById("loginErrorBox");
+      const btn = document.getElementById("loginSubmitBtn");
+
+      errBox.hidden = true;
+      btn.disabled = true;
+      btn.textContent = "Signing in...";
+
+      const res = await S.signInAdmin(email, password);
+      btn.disabled = false;
+      btn.textContent = "Sign In to Admin";
+
+      if (!res.ok) {
+        errBox.textContent = res.error || "Invalid login credentials.";
+        errBox.hidden = false;
+        return;
+      }
+
+      await S.init(true);
+      await S.fetchAdminOrdersAsync();
+      showApp(res.session);
+      refreshCategorySelects();
+      switchTab("overview");
+      UI.toast("Welcome back, Admin!", "success");
+    });
+
+    document.getElementById("adminSignOutBtn").addEventListener("click", async () => {
+      await S.signOutAdmin();
+      showApp(null);
+      UI.toast("Signed out safely");
+    });
+
+    document.getElementById("refreshCloudBtn").addEventListener("click", async () => {
+      await S.init(true);
+      await S.fetchAdminOrdersAsync();
+      renderOverview();
+      UI.renderHeader("admin");
+      UI.toast("Live cloud data refreshed!", "success");
+    });
+
     document.getElementById("adminTabs").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-tab]");
       if (!btn) return;
-      if (btn.dataset.tab === "add" && !document.getElementById("pfId").value) {
-        resetProductForm();
-      }
+      if (btn.dataset.tab === "add" && !document.getElementById("pfId").value) resetProductForm();
       switchTab(btn.dataset.tab);
     });
 
@@ -527,36 +560,20 @@
     document.getElementById("mgrAddBtn").addEventListener("click", () => { resetProductForm(); switchTab("add"); });
     document.getElementById("ovManageBtn").addEventListener("click", () => switchTab("products"));
     document.getElementById("ovViewAllProducts").addEventListener("click", () => switchTab("products"));
+    document.getElementById("ovOrdersBtn").addEventListener("click", () => switchTab("orders"));
     document.getElementById("ovSettingsBtn").addEventListener("click", () => switchTab("settings"));
     document.getElementById("adminSearchInput").addEventListener("input", renderProductsTable);
     document.getElementById("adminCatFilter").addEventListener("change", renderProductsTable);
 
-    // Backup Export / Import
     document.getElementById("exportBackupBtn").addEventListener("click", () => {
       const blob = new Blob([S.exportBackupJson()], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `happy-electronics-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `happy-electronics-cloud-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       UI.toast("Backup JSON downloaded!", "success");
-    });
-
-    document.getElementById("importBackupInput").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      const res = S.importBackupJson(text);
-      e.target.value = "";
-      if (res.ok) {
-        UI.toast(`Restored ${res.count} product(s)!`, "success");
-        UI.renderHeader("admin");
-        renderOverview();
-        updateStorageMeter();
-      } else {
-        UI.toast(res.error || "Import failed", "error");
-      }
     });
 
     // Dropzone & Photo Uploads
@@ -566,15 +583,8 @@
     dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
     dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("is-drag"); });
     dz.addEventListener("dragleave", () => dz.classList.remove("is-drag"));
-    dz.addEventListener("drop", (e) => {
-      e.preventDefault();
-      dz.classList.remove("is-drag");
-      handleFiles(e.dataTransfer.files);
-    });
-    fileInput.addEventListener("change", (e) => {
-      handleFiles(e.target.files);
-      e.target.value = "";
-    });
+    dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("is-drag"); handleFiles(e.dataTransfer.files); });
+    fileInput.addEventListener("change", (e) => { handleFiles(e.target.files); e.target.value = ""; });
 
     document.getElementById("addImageUrlBtn").addEventListener("click", () => {
       const inp = document.getElementById("pfImageUrlInput");
@@ -586,48 +596,35 @@
       UI.toast("Photo link added!");
     });
 
-    document.getElementById("addSpecRowBtn").addEventListener("click", () => {
-      specRows.push({ k: "", v: "" });
-      renderSpecRows();
-    });
-
-    document.getElementById("cancelEditBtn").addEventListener("click", () => {
-      resetProductForm();
-      switchTab("products");
-    });
+    document.getElementById("addSpecRowBtn").addEventListener("click", () => { specRows.push({ k: "", v: "" }); renderSpecRows(); });
+    document.getElementById("cancelEditBtn").addEventListener("click", () => { resetProductForm(); switchTab("products"); });
     document.getElementById("resetProductFormBtn").addEventListener("click", resetProductForm);
-
     document.getElementById("pfCategory").addEventListener("change", () => refreshSubcategorySelect(""));
     document.getElementById("jumpManageCatsBtn").addEventListener("click", () => switchTab("categories"));
-    document.getElementById("quickAddSubBtn").addEventListener("click", () => {
+
+    document.getElementById("quickAddSubBtn").addEventListener("click", async () => {
       const catId = document.getElementById("pfCategory").value;
       const inp = document.getElementById("quickSubNameInput");
-      const res = S.addSubcategory(catId, inp.value);
-      if (res.ok) {
-        inp.value = "";
-        refreshSubcategorySelect(res.subcategory.id);
-        UI.toast(`Added subcategory "${res.subcategory.name}"!`, "success");
-      } else {
-        UI.toast(res.error || "Could not add subcategory", "error");
-      }
+      const res = await S.addSubcategoryAsync(catId, inp.value);
+      if (res.ok) { inp.value = ""; refreshSubcategorySelect(res.subcategory.id); UI.toast(`Added "${res.subcategory.name}"!`, "success"); }
+      else UI.toast(res.error || "Could not add subcategory", "error");
     });
 
-    document.getElementById("productForm").addEventListener("submit", (e) => {
+    document.getElementById("productForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (isUploading) { UI.toast("Please wait for photos to finish uploading."); return; }
       const name = document.getElementById("pfName").value.trim();
-      if (!name) {
-        UI.toast("Please enter a product name.", "error");
-        document.getElementById("pfName").focus();
-        return;
-      }
+      if (!name) { UI.toast("Please enter a product name.", "error"); document.getElementById("pfName").focus(); return; }
 
       const specs = {};
-      specRows.forEach(({ k, v }) => {
-        if (k.trim() && v.trim()) specs[k.trim()] = v.trim();
-      });
+      specRows.forEach(({ k, v }) => { if (k.trim() && v.trim()) specs[k.trim()] = v.trim(); });
 
+      const btn = document.getElementById("saveProductBtn");
       const isEdit = Boolean(document.getElementById("pfId").value);
-      const res = S.upsertProduct({
+      btn.disabled = true;
+      btn.textContent = "Saving to cloud...";
+
+      const res = await S.upsertProductAsync({
         id: document.getElementById("pfId").value || undefined,
         name,
         brand: document.getElementById("pfBrand").value,
@@ -644,24 +641,22 @@
         images: uploadedPhotos
       });
 
-      if (!res.ok) {
-        UI.toast(res.error || "Could not save product", "error");
-        return;
-      }
+      btn.disabled = false;
+      btn.textContent = isEdit ? "Update Product" : "Save Product";
 
-      UI.toast(isEdit ? "Product updated!" : "Product added to your store!", "success");
+      if (!res.ok) { UI.toast(res.error || "Could not save product", "error"); return; }
+      UI.toast(isEdit ? "Product updated live!" : "Product added live to store!", "success");
       resetProductForm();
-      updateStorageMeter();
       switchTab("products");
     });
 
-    // Category add
-    document.getElementById("addCategoryForm").addEventListener("submit", (e) => {
+    document.getElementById("addCategoryForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const name = document.getElementById("newCatName").value.trim();
-      const desc = document.getElementById("newCatDesc").value.trim();
-      const image = document.getElementById("newCatImage").value.trim() || "assets/images/about-showroom.jpg";
-      const res = S.addCategory(name, desc, image);
+      const res = await S.addCategoryAsync(
+        document.getElementById("newCatName").value.trim(),
+        document.getElementById("newCatDesc").value.trim(),
+        document.getElementById("newCatImage").value.trim() || "assets/images/about-showroom.jpg"
+      );
       if (res.ok) {
         document.getElementById("addCategoryForm").reset();
         UI.renderHeader("admin");
@@ -673,40 +668,38 @@
       }
     });
 
-    // Settings save
-    document.getElementById("settingsForm").addEventListener("submit", (e) => {
+    document.getElementById("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const res = S.saveSettings({
+      const res = await S.saveSettingsAsync({
         storeName: document.getElementById("stStoreName").value.trim() || "Happy Electronics",
-        web3formsAccessKey: document.getElementById("stWeb3Key").value.trim(),
+        announcementText: document.getElementById("stAnnouncement").value.trim(),
         phoneDisplay: document.getElementById("stPhone").value.trim(),
         email: document.getElementById("stEmail").value.trim(),
         streetAddress: document.getElementById("stStreet").value.trim(),
         landmark: document.getElementById("stLandmark").value.trim(),
         openingHours: document.getElementById("stHours").value.trim()
       });
-      if (res.ok) {
-        UI.renderHeader("admin");
-        UI.renderFooter();
-        UI.toast("Store settings saved!", "success");
-      } else {
-        UI.toast(res.error || "Could not save settings", "error");
-      }
+      if (res.ok) { UI.renderHeader("admin"); UI.renderFooter(); UI.toast("Store settings saved live!", "success"); }
+      else UI.toast(res.error || "Could not save settings", "error");
     });
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
     UI.renderHeader("admin");
     UI.renderFooter();
-    refreshCategorySelects();
     bindEvents();
+    await S.init();
+    UI.renderHeader("admin");
+    UI.renderFooter();
 
-    const params = new URLSearchParams(window.location.search);
-    const editId = params.get("edit");
-    if (editId) {
-      loadProductForEdit(editId);
+    const session = await S.getSession();
+    if (session) {
+      await S.fetchAdminOrdersAsync();
+      showApp(session);
+      refreshCategorySelects();
+      switchTab(new URLSearchParams(window.location.search).get("tab") || "overview");
     } else {
-      switchTab(params.get("tab") || "overview");
+      showApp(null);
     }
   });
 })();

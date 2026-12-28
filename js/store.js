@@ -1,85 +1,61 @@
 /**
  * =============================================================================
- * HAPPY ELECTRONICS — DATA STORE & LOCALSTORAGE LAYER
+ * HAPPY ELECTRONICS — SUPABASE CLOUD DATA LAYER + LOCAL CART/PROFILE
  * =============================================================================
- * Manages:
- * - Products (add, edit, delete, stock updates, multiple uploaded photos)
- * - Categories (default + custom user categories)
- * - Shopping Cart (add, qty update, remove, clear, totals)
- * - Account Profile (customer name, phone, address for faster checkout)
- * - Order History (logs email orders initiated in this browser)
- * - Store Settings (contact email, phone, address, hours)
- * - Client-side image compression for safe localStorage photo storage
- * - JSON Backup Export & Restore
- *
- * NOTE: Initial product catalog intentionally starts EMPTY ([]) so zero
- * fake products, fake prices, or fake customer reviews are ever shown.
+ * - Products, Categories, Subcategories & Store Settings load LIVE from Supabase.
+ * - Product photos upload to Supabase Storage bucket `product-images`.
+ * - Write/Edit/Delete actions require REAL Supabase Auth login (Admin RLS).
+ * - Public customers can ONLY read catalog items & submit new orders.
+ * - Shopping Cart & Customer Profile remain per-browser in localStorage.
  */
 
 (() => {
   "use strict";
 
   const KEYS = {
-    products: "he_products_v2",
-    categories: "he_categories_v3",
-    legacyCategories: "he_categories_v2",
     cart: "he_cart_v2",
     account: "he_account_v2",
-    orders: "he_orders_v2",
-    settings: "he_settings_v2"
+    localOrders: "he_orders_v2"
   };
 
-  function safeParse(raw, fallback) {
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed ?? fallback;
-    } catch {
-      return fallback;
-    }
-  }
+  const SB_CFG = window.SUPABASE_CONFIG || {};
+  const sb =
+    window.supabase && SB_CFG.url && SB_CFG.publishableKey
+      ? window.supabase.createClient(SB_CFG.url, SB_CFG.publishableKey)
+      : null;
 
-  function readJson(key, fallback) {
+  const cache = {
+    initialized: false,
+    supabaseReady: false,
+    lastError: "",
+    settings: { ...(window.DEFAULT_STORE_CONFIG || {}) },
+    categories: Array.isArray(window.DEFAULT_CATEGORIES) ? window.DEFAULT_CATEGORIES.map(normalizeCategory) : [],
+    products: [],
+    adminOrders: []
+  };
+
+  let initPromise = null;
+
+  function safeParse(raw, fallback) {
+    try { return JSON.parse(raw) ?? fallback; } catch { return fallback; }
+  }
+  function readLocal(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
-      if (raw === null) return fallback;
-      return safeParse(raw, fallback);
-    } catch {
-      return fallback;
-    }
+      return raw === null ? fallback : safeParse(raw, fallback);
+    } catch { return fallback; }
   }
-
-  function writeJson(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return { ok: true };
-    } catch (err) {
-      const isQuota =
-        err &&
-        (err.name === "QuotaExceededError" ||
-          err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-          err.code === 22 ||
-          err.code === 1014);
-      return {
-        ok: false,
-        error: isQuota
-          ? "Browser storage is full. Try removing old/large product photos or export a backup first."
-          : "Could not save changes to browser storage."
-      };
-    }
+  function writeLocal(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return { ok: true }; }
+    catch { return { ok: false, error: "Could not save to browser storage." }; }
   }
 
   function slugify(text) {
-    return String(text || "")
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "item";
+    return String(text || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item";
   }
-
   function makeId(prefix = "prod") {
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   }
-
   function escapeHtml(value) {
     return String(value ?? "")
       .replace(/&/g, "&amp;")
@@ -89,36 +65,215 @@
       .replace(/'/g, "&#39;");
   }
 
+  function resolveAssetUrl(path) {
+    const p = String(path || "").trim();
+    if (!p) return resolveAssetUrl("assets/images/about-showroom.jpg");
+    if (/^(https?:|data:|\/)/i.test(p)) return p;
+    const base = window.HE_BASE_PATH || "";
+    return `${base}${p}`;
+  }
+
+  function normalizeCategory(cat) {
+    return {
+      id: cat.id || slugify(cat.name),
+      name: String(cat.name || "").trim(),
+      description: String(cat.description || "").trim(),
+      image: String(cat.image || "assets/images/about-showroom.jpg").trim() || "assets/images/about-showroom.jpg",
+      sortOrder: Number(cat.sort_order ?? cat.sortOrder ?? 0),
+      subcategories: Array.isArray(cat.subcategories)
+        ? cat.subcategories
+            .filter((s) => s && (s.name || typeof s === "string"))
+            .map((s) =>
+              typeof s === "string"
+                ? { id: slugify(s), name: s.trim() }
+                : { id: s.id || slugify(s.name), name: String(s.name || "").trim() }
+            )
+        : []
+    };
+  }
+
+  function rowToProduct(row) {
+    const priceNum = row.price === null || row.price === undefined || row.price === "" ? null : Number(row.price);
+    const mrpNum = row.mrp === null || row.mrp === undefined || row.mrp === "" ? null : Number(row.mrp);
+    return {
+      id: row.id || makeId("prod"),
+      name: String(row.name || "").trim(),
+      brand: String(row.brand || "").trim(),
+      sku: String(row.sku || "").trim(),
+      category: String(row.category || "").trim() || "other-electronics-products",
+      subcategory: String(row.subcategory || "").trim(),
+      price: Number.isFinite(priceNum) && priceNum >= 0 ? priceNum : null,
+      mrp: Number.isFinite(mrpNum) && mrpNum > 0 ? mrpNum : null,
+      stock: Math.max(0, Math.floor(Number(row.stock) || 0)),
+      shortDescription: String(row.short_description ?? row.shortDescription ?? "").trim(),
+      description: String(row.description || "").trim(),
+      specs: row.specs && typeof row.specs === "object" ? row.specs : {},
+      images: Array.isArray(row.images) ? row.images.filter((s) => typeof s === "string" && s.trim()) : [],
+      featured: Boolean(row.featured),
+      createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+      updatedAt: row.updated_at || row.updatedAt || new Date().toISOString()
+    };
+  }
+
+  function productToRow(p) {
+    return {
+      id: p.id,
+      name: p.name,
+      brand: p.brand,
+      sku: p.sku,
+      category: p.category,
+      subcategory: p.subcategory || "",
+      price: p.price,
+      mrp: p.mrp,
+      stock: p.stock,
+      short_description: p.shortDescription,
+      description: p.description,
+      specs: p.specs || {},
+      images: p.images || [],
+      featured: Boolean(p.featured),
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  /* ==================== INITIAL CLOUD SYNC ==================== */
+  async function init(force = false) {
+    if (initPromise && !force) return initPromise;
+    initPromise = (async () => {
+      if (!sb) {
+        cache.initialized = true;
+        cache.supabaseReady = false;
+        cache.lastError = "Supabase SDK failed to load. Check internet connection.";
+        return false;
+      }
+
+      try {
+        const [setRes, catRes, subRes, prodRes] = await Promise.all([
+          sb.from("store_settings").select("*").eq("id", "main").maybeSingle(),
+          sb.from("categories").select("*").order("sort_order", { ascending: true }).order("name", { ascending: true }),
+          sb.from("subcategories").select("*").order("name", { ascending: true }),
+          sb.from("products").select("*").order("created_at", { ascending: false })
+        ]);
+
+        const firstErr = setRes.error || catRes.error || subRes.error || prodRes.error;
+        if (firstErr) {
+          cache.initialized = true;
+          cache.supabaseReady = false;
+          cache.lastError = firstErr.message || "Database tables not set up yet. Run supabase-setup.sql in Supabase SQL Editor.";
+          return false;
+        }
+
+        if (setRes.data) {
+          const d = setRes.data;
+          cache.settings = {
+            ...(window.DEFAULT_STORE_CONFIG || {}),
+            storeName: d.store_name || window.DEFAULT_STORE_CONFIG?.storeName || "Happy Electronics",
+            tagline: d.tagline || window.DEFAULT_STORE_CONFIG?.tagline || "",
+            locationShort: d.location_short || "Palanpur, Gujarat, India",
+            city: d.city || "Palanpur",
+            state: d.state || "Gujarat",
+            country: d.country || "India",
+            phoneDisplay: d.phone_display || "",
+            email: d.email || "",
+            streetAddress: d.street_address || "",
+            landmark: d.landmark || "",
+            pincode: d.pincode || "",
+            openingHours: d.opening_hours || "",
+            announcementText: d.announcement_text || window.DEFAULT_STORE_CONFIG?.announcementText || ""
+          };
+        }
+
+        const subMap = new Map();
+        (subRes.data || []).forEach((s) => {
+          if (!subMap.has(s.category_id)) subMap.set(s.category_id, []);
+          subMap.get(s.category_id).push({ id: s.id, name: s.name });
+        });
+
+        cache.categories = (catRes.data || []).map((c) =>
+          normalizeCategory({ ...c, subcategories: subMap.get(c.id) || [] })
+        );
+        if (cache.categories.length === 0 && Array.isArray(window.DEFAULT_CATEGORIES)) {
+          cache.categories = window.DEFAULT_CATEGORIES.map(normalizeCategory);
+        }
+
+        cache.products = (prodRes.data || []).map(rowToProduct);
+        cache.initialized = true;
+        cache.supabaseReady = true;
+        cache.lastError = "";
+        return true;
+      } catch (err) {
+        cache.initialized = true;
+        cache.supabaseReady = false;
+        cache.lastError = err?.message || "Could not connect to Supabase.";
+        return false;
+      }
+    })();
+    return initPromise;
+  }
+
+  function getSyncStatus() {
+    return { ready: cache.supabaseReady, error: cache.lastError, hasClient: Boolean(sb) };
+  }
+
+  /* ==================== AUTH (ADMIN) ==================== */
+  async function getSession() {
+    if (!sb) return null;
+    const { data } = await sb.auth.getSession();
+    return data?.session || null;
+  }
+
+  async function signInAdmin(email, password) {
+    if (!sb) return { ok: false, error: "Supabase is not available." };
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: String(email || "").trim(),
+      password: String(password || "")
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, session: data.session, user: data.user };
+  }
+
+  async function signOutAdmin() {
+    if (!sb) return;
+    await sb.auth.signOut();
+  }
+
   /* ==================== SETTINGS ==================== */
   function getSettings() {
-    const defaults = window.DEFAULT_STORE_CONFIG || {};
-    const saved = readJson(KEYS.settings, {});
-    return { ...defaults, ...(saved && typeof saved === "object" ? saved : {}) };
+    return cache.settings;
   }
-
-  function saveSettings(partial) {
-    const current = getSettings();
-    const next = { ...current, ...partial };
-    return writeJson(KEYS.settings, next);
-  }
-
   function getWeb3FormsKey(settings = getSettings()) {
-    return String(settings.web3formsAccessKey || "").trim();
+    return String(settings.web3formsAccessKey || window.DEFAULT_STORE_CONFIG?.web3formsAccessKey || "").trim();
   }
-
   function getContactEmail(settings = getSettings()) {
     return String(settings.email || "").trim();
   }
 
-  function buildMailtoUrl({ subject = "", body = "" } = {}) {
-    const recipient = getContactEmail();
-    if (!recipient) return "";
-    const params = [];
-    if (subject) params.push(`subject=${encodeURIComponent(subject)}`);
-    if (body) params.push(`body=${encodeURIComponent(body)}`);
-    return `mailto:${recipient}${params.length ? `?${params.join("&")}` : ""}`;
+  async function saveSettingsAsync(partial) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    const next = { ...cache.settings, ...partial };
+    const row = {
+      id: "main",
+      store_name: next.storeName || "Happy Electronics",
+      tagline: next.tagline || "",
+      location_short: next.locationShort || "Palanpur, Gujarat, India",
+      city: next.city || "Palanpur",
+      state: next.state || "Gujarat",
+      country: next.country || "India",
+      phone_display: next.phoneDisplay || "",
+      email: next.email || "",
+      street_address: next.streetAddress || "",
+      landmark: next.landmark || "",
+      pincode: next.pincode || "",
+      opening_hours: next.openingHours || "",
+      announcement_text: next.announcementText || "",
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await sb.from("store_settings").upsert(row);
+    if (error) return { ok: false, error: error.message };
+    cache.settings = next;
+    return { ok: true };
   }
 
+  /* ==================== WEB3FORMS AUTO EMAIL ==================== */
   async function sendOrderViaWeb3Forms({
     orderId = "",
     subject = "",
@@ -129,14 +284,10 @@
     message = "",
     botcheck = false
   } = {}) {
-    if (botcheck) {
-      return { ok: true, spamBlocked: true };
-    }
+    if (botcheck) return { ok: true, spamBlocked: true };
     const settings = getSettings();
     const accessKey = getWeb3FormsKey(settings);
-    if (!accessKey) {
-      return { ok: false, error: "Web3Forms access key is not configured in Admin → Store Settings." };
-    }
+    if (!accessKey) return { ok: false, error: "Order email service key is not configured." };
 
     const payload = {
       access_key: accessKey,
@@ -156,93 +307,21 @@
     try {
       const response = await fetch("https://api.web3forms.com/submit", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json"
-        },
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload)
       });
       const data = await response.json().catch(() => ({}));
-      if (response.ok && data.success !== false) {
-        return { ok: true, data };
-      }
-      return { ok: false, error: data.message || "Could not send order email. Please try again." };
+      if (response.ok && data.success !== false) return { ok: true, data };
+      return { ok: false, error: data.message || "Could not send order email." };
     } catch {
-      return { ok: false, error: "Network error while sending order. Please check internet connection and try again." };
+      return { ok: false, error: "Network error while sending order email." };
     }
   }
 
   /* ==================== CATEGORIES & SUBCATEGORIES ==================== */
-  function normalizeCategory(cat) {
-    return {
-      id: cat.id || slugify(cat.name),
-      name: String(cat.name || "").trim(),
-      description: String(cat.description || "").trim(),
-      image: String(cat.image || "assets/images/about-showroom.jpg").trim() || "assets/images/about-showroom.jpg",
-      subcategories: Array.isArray(cat.subcategories)
-        ? cat.subcategories
-            .filter((s) => s && (s.name || typeof s === "string"))
-            .map((s) =>
-              typeof s === "string"
-                ? { id: slugify(s), name: s.trim() }
-                : { id: s.id || slugify(s.name), name: String(s.name || "").trim() }
-            )
-        : []
-    };
-  }
-
-  function getCategories() {
-    const saved = readJson(KEYS.categories, null);
-    if (Array.isArray(saved) && saved.length > 0) {
-      return saved.map(normalizeCategory);
-    }
-
-    const defaults = Array.isArray(window.DEFAULT_CATEGORIES)
-      ? window.DEFAULT_CATEGORIES.map(normalizeCategory)
-      : [];
-
-    // Preserve any custom categories created earlier in he_categories_v2
-    const legacy = readJson(KEYS.legacyCategories, []);
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      const legacyCustomIds = new Set([
-        "air-conditioners", "refrigerators", "washing-machines", "air-coolers",
-        "power-stabilizers", "electronics-accessories", "home-kitchen", "mobile-audio"
-      ]);
-      legacy.forEach((lc) => {
-        if (lc && lc.id && !legacyCustomIds.has(lc.id) && !defaults.some((d) => d.id === lc.id)) {
-          defaults.push(normalizeCategory(lc));
-        }
-      });
-    }
-    return defaults;
-  }
-
-  function saveCategories(list) {
-    return writeJson(KEYS.categories, list.map(normalizeCategory));
-  }
-
-  function addCategory(name, description = "", image = "assets/images/about-showroom.jpg") {
-    const cleanName = String(name || "").trim();
-    if (!cleanName) return { ok: false, error: "Category name is required." };
-    const list = getCategories();
-    const id = slugify(cleanName);
-    if (list.some((c) => c.id === id)) {
-      return { ok: false, error: "A category with this name already exists." };
-    }
-    const cat = normalizeCategory({ id, name: cleanName, description, image, subcategories: [] });
-    list.push(cat);
-    const res = saveCategories(list);
-    return res.ok ? { ok: true, category: cat } : res;
-  }
-
-  function deleteCategory(id) {
-    const list = getCategories().filter((c) => c.id !== id);
-    return saveCategories(list);
-  }
-
+  function getCategories() { return cache.categories; }
   function getCategoryById(id) {
-    const cat = getCategories().find((c) => c.id === id);
-    return cat || {
+    return cache.categories.find((c) => c.id === id) || {
       id: id || "uncategorized",
       name: id || "Uncategorized",
       description: "",
@@ -250,162 +329,115 @@
       subcategories: []
     };
   }
-
   function getSubcategories(categoryId) {
-    const cat = getCategories().find((c) => c.id === categoryId);
+    const cat = cache.categories.find((c) => c.id === categoryId);
     return cat && Array.isArray(cat.subcategories) ? cat.subcategories : [];
   }
-
   function getSubcategoryById(categoryId, subcategoryId) {
     if (!subcategoryId) return null;
     return getSubcategories(categoryId).find((s) => s.id === subcategoryId) || null;
   }
 
-  function addSubcategory(categoryId, subName) {
-    const cleanName = String(subName || "").trim();
-    if (!cleanName) return { ok: false, error: "Subcategory name is required." };
-    const list = getCategories();
-    const cat = list.find((c) => c.id === categoryId);
-    if (!cat) return { ok: false, error: "Parent category not found." };
-    const subId = slugify(cleanName);
-    if (cat.subcategories.some((s) => s.id === subId)) {
-      return { ok: false, error: "This subcategory already exists under the selected category." };
-    }
-    const sub = { id: subId, name: cleanName };
-    cat.subcategories.push(sub);
-    const res = saveCategories(list);
-    return res.ok ? { ok: true, subcategory: sub } : res;
+  async function addCategoryAsync(name, description = "", image = "assets/images/about-showroom.jpg") {
+    const cleanName = String(name || "").trim();
+    if (!cleanName) return { ok: false, error: "Category name is required." };
+    const id = slugify(cleanName);
+    if (cache.categories.some((c) => c.id === id)) return { ok: false, error: "Category already exists." };
+    const sortOrder = cache.categories.length + 1;
+    const row = { id, name: cleanName, description: String(description || "").trim(), image: image || "assets/images/about-showroom.jpg", sort_order: sortOrder };
+    const { error } = await sb.from("categories").insert(row);
+    if (error) return { ok: false, error: error.message };
+    const cat = normalizeCategory({ ...row, subcategories: [] });
+    cache.categories.push(cat);
+    return { ok: true, category: cat };
   }
 
-  function deleteSubcategory(categoryId, subcategoryId) {
-    const list = getCategories();
-    const cat = list.find((c) => c.id === categoryId);
+  async function deleteCategoryAsync(id) {
+    const { error } = await sb.from("categories").delete().eq("id", id);
+    if (error) return { ok: false, error: error.message };
+    cache.categories = cache.categories.filter((c) => c.id !== id);
+    return { ok: true };
+  }
+
+  async function addSubcategoryAsync(categoryId, subName) {
+    const cleanName = String(subName || "").trim();
+    if (!cleanName) return { ok: false, error: "Subcategory name is required." };
+    const cat = cache.categories.find((c) => c.id === categoryId);
     if (!cat) return { ok: false, error: "Parent category not found." };
-    cat.subcategories = cat.subcategories.filter((s) => s.id !== subcategoryId);
-    return saveCategories(list);
+    const id = slugify(cleanName);
+    if (cat.subcategories.some((s) => s.id === id)) return { ok: false, error: "Subcategory already exists." };
+    const { error } = await sb.from("subcategories").insert({ category_id: categoryId, id, name: cleanName });
+    if (error) return { ok: false, error: error.message };
+    const sub = { id, name: cleanName };
+    cat.subcategories.push(sub);
+    return { ok: true, subcategory: sub };
+  }
+
+  async function deleteSubcategoryAsync(categoryId, subId) {
+    const { error } = await sb.from("subcategories").delete().eq("category_id", categoryId).eq("id", subId);
+    if (error) return { ok: false, error: error.message };
+    const cat = cache.categories.find((c) => c.id === categoryId);
+    if (cat) cat.subcategories = cat.subcategories.filter((s) => s.id !== subId);
+    return { ok: true };
   }
 
   /* ==================== PRODUCTS ==================== */
-  function normalizeProduct(raw) {
-    const now = new Date().toISOString();
-    const images = Array.isArray(raw.images)
-      ? raw.images.filter((s) => typeof s === "string" && s.trim())
-      : raw.image
-      ? [raw.image]
-      : [];
+  function getProducts() { return cache.products; }
+  function getProductById(id) { return cache.products.find((p) => p.id === id) || null; }
 
-    const priceNum =
-      raw.price === "" || raw.price === null || raw.price === undefined
-        ? null
-        : Number(raw.price);
-    const mrpNum =
-      raw.mrp === "" || raw.mrp === null || raw.mrp === undefined
-        ? null
-        : Number(raw.mrp);
-    const stockNum =
-      raw.stock === "" || raw.stock === null || raw.stock === undefined
-        ? 0
-        : Math.max(0, Math.floor(Number(raw.stock) || 0));
+  async function upsertProductAsync(data) {
+    const norm = rowToProduct(data);
+    if (!norm.name) return { ok: false, error: "Product name is required." };
+    const isEdit = cache.products.some((p) => p.id === norm.id);
+    const row = productToRow(norm);
+    if (!isEdit) row.created_at = new Date().toISOString();
 
-    return {
-      id: raw.id || makeId("prod"),
-      name: String(raw.name || "").trim(),
-      brand: String(raw.brand || "").trim(),
-      sku: String(raw.sku || "").trim(),
-      category: String(raw.category || "").trim() || "other-electronics-products",
-      subcategory: String(raw.subcategory || "").trim(),
-      price: Number.isFinite(priceNum) && priceNum >= 0 ? priceNum : null,
-      mrp: Number.isFinite(mrpNum) && mrpNum > 0 ? mrpNum : null,
-      stock: stockNum,
-      shortDescription: String(raw.shortDescription || "").trim(),
-      description: String(raw.description || "").trim(),
-      specs: raw.specs && typeof raw.specs === "object" ? raw.specs : {},
-      images,
-      featured: Boolean(raw.featured),
-      createdAt: raw.createdAt || now,
-      updatedAt: now
-    };
+    const { data: saved, error } = await sb.from("products").upsert(row).select("*").single();
+    if (error) return { ok: false, error: error.message };
+    const savedProd = rowToProduct(saved);
+    const idx = cache.products.findIndex((p) => p.id === savedProd.id);
+    if (idx >= 0) cache.products[idx] = savedProd;
+    else cache.products.unshift(savedProd);
+    return { ok: true, product: savedProd };
   }
 
-  function getProducts() {
-    const saved = readJson(KEYS.products, []);
-    return Array.isArray(saved) ? saved : [];
+  async function deleteProductAsync(id) {
+    const { error } = await sb.from("products").delete().eq("id", id);
+    if (error) return { ok: false, error: error.message };
+    cache.products = cache.products.filter((p) => p.id !== id);
+    const cart = getCart().filter((i) => i.id !== id);
+    writeLocal(KEYS.cart, cart);
+    return { ok: true };
   }
 
-  function getProductById(id) {
-    return getProducts().find((p) => p.id === id) || null;
-  }
-
-  function saveProducts(list) {
-    return writeJson(KEYS.products, list);
-  }
-
-  function upsertProduct(data) {
-    const normalized = normalizeProduct(data);
-    if (!normalized.name) return { ok: false, error: "Product name is required." };
-
-    const list = getProducts();
-    const existingIdx = list.findIndex((p) => p.id === normalized.id);
-    if (existingIdx >= 0) {
-      normalized.createdAt = list[existingIdx].createdAt || normalized.createdAt;
-      list[existingIdx] = normalized;
-    } else {
-      list.unshift(normalized);
-    }
-
-    const res = saveProducts(list);
-    return res.ok ? { ok: true, product: normalized } : res;
-  }
-
-  function deleteProduct(id) {
-    const list = getProducts().filter((p) => p.id !== id);
-    const res = saveProducts(list);
-    if (res.ok) {
-      // Remove from cart too
-      const cart = getCart().filter((item) => item.id !== id);
-      writeJson(KEYS.cart, cart);
-    }
-    return res;
-  }
-
-  function updateProductStock(id, newStock) {
-    const list = getProducts();
-    const item = list.find((p) => p.id === id);
-    if (!item) return { ok: false, error: "Product not found." };
-    item.stock = Math.max(0, Math.floor(Number(newStock) || 0));
-    item.updatedAt = new Date().toISOString();
-    const res = saveProducts(list);
-    return res.ok ? { ok: true, product: item } : res;
+  async function updateProductStockAsync(id, newStock) {
+    const qty = Math.max(0, Math.floor(Number(newStock) || 0));
+    const { error } = await sb.from("products").update({ stock: qty, updated_at: new Date().toISOString() }).eq("id", id);
+    if (error) return { ok: false, error: error.message };
+    const p = cache.products.find((x) => x.id === id);
+    if (p) p.stock = qty;
+    return { ok: true, product: p };
   }
 
   function getProductCover(product) {
-    if (product && Array.isArray(product.images) && product.images.length > 0) {
-      return product.images[0];
-    }
-    return "assets/images/about-showroom.jpg";
+    const img = product && Array.isArray(product.images) && product.images.length > 0 ? product.images[0] : "assets/images/about-showroom.jpg";
+    return resolveAssetUrl(img);
   }
-
   function hasValidPrice(product) {
     return product && typeof product.price === "number" && Number.isFinite(product.price) && product.price > 0;
   }
-
   function formatMoney(amount, settings = getSettings()) {
     const symbol = settings.currencySymbol || "₹";
     const locale = settings.currencyLocale || "en-IN";
-    try {
-      return symbol + Number(amount).toLocaleString(locale, { maximumFractionDigits: 0 });
-    } catch {
-      return symbol + Math.round(Number(amount));
-    }
+    try { return symbol + Number(amount).toLocaleString(locale, { maximumFractionDigits: 0 }); }
+    catch { return symbol + Math.round(Number(amount)); }
   }
-
   function getDiscountPercent(product) {
     if (hasValidPrice(product) && typeof product.mrp === "number" && product.mrp > product.price) {
       return Math.round(((product.mrp - product.price) / product.mrp) * 100);
     }
     return 0;
   }
-
   function getStockInfo(product) {
     const qty = Math.max(0, Math.floor(Number(product?.stock) || 0));
     if (qty === 0) return { label: "Out of Stock", status: "out", qty: 0 };
@@ -413,86 +445,111 @@
     return { label: "In Stock", status: "in", qty };
   }
 
-  /* ==================== CART ==================== */
+  /* ==================== CLOUD IMAGE UPLOAD ==================== */
+  function compressToBlob(file, maxDimension = 1200, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith("image/")) {
+        reject(new Error("Please select a valid image (JPG, PNG, WebP)."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Could not decode image."));
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxDimension || height > maxDimension) {
+            if (width >= height) { height = Math.round((height * maxDimension) / width); width = maxDimension; }
+            else { width = Math.round((width * maxDimension) / height); height = maxDimension; }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Image compression failed."))), "image/jpeg", quality);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadProductImageAsync(file) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    try {
+      const blob = await compressToBlob(file);
+      const bucket = SB_CFG.storageBucket || "product-images";
+      const fileName = `products/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const { error } = await sb.storage.from(bucket).upload(fileName, blob, { contentType: "image/jpeg", upsert: false });
+      if (error) return { ok: false, error: error.message };
+      const { data } = sb.storage.from(bucket).getPublicUrl(fileName);
+      return { ok: true, url: data.publicUrl };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Image upload failed." };
+    }
+  }
+
+  /* ==================== CART (LOCAL PER CUSTOMER BROWSER) ==================== */
   function getCart() {
-    const raw = readJson(KEYS.cart, []);
+    const raw = readLocal(KEYS.cart, []);
     if (!Array.isArray(raw)) return [];
     const products = getProducts();
     return raw
       .filter((item) => item && typeof item.id === "string" && Number(item.qty) > 0)
-      .filter((item) => products.some((p) => p.id === item.id))
+      .filter((item) => products.length === 0 || products.some((p) => p.id === item.id))
       .map((item) => {
         const prod = products.find((p) => p.id === item.id);
         const maxQty = prod && prod.stock > 0 ? prod.stock : 99;
         return { id: item.id, qty: Math.max(1, Math.min(maxQty, Math.floor(Number(item.qty)))) };
       });
   }
-
-  function getCartCount() {
-    return getCart().reduce((sum, i) => sum + i.qty, 0);
-  }
+  function getCartCount() { return getCart().reduce((sum, i) => sum + i.qty, 0); }
 
   function addToCart(productId, qty = 1) {
     const product = getProductById(productId);
     if (!product) return { ok: false, error: "Product not found." };
     if (product.stock <= 0) return { ok: false, error: "This product is currently out of stock." };
-
     const list = getCart();
     const existing = list.find((i) => i.id === productId);
     const addQty = Math.max(1, Math.floor(Number(qty) || 1));
-
     if (existing) {
       if (existing.qty + addQty > product.stock) {
         existing.qty = product.stock;
-        const res = writeJson(KEYS.cart, list);
-        return res.ok
-          ? { ok: true, limited: true, qty: existing.qty, count: getCartCount() }
-          : res;
+        const r = writeLocal(KEYS.cart, list);
+        return r.ok ? { ok: true, limited: true, qty: existing.qty, count: getCartCount() } : r;
       }
       existing.qty += addQty;
     } else {
       list.push({ id: productId, qty: Math.min(product.stock, addQty) });
     }
-
-    const res = writeJson(KEYS.cart, list);
-    return res.ok ? { ok: true, count: getCartCount() } : res;
+    const r = writeLocal(KEYS.cart, list);
+    return r.ok ? { ok: true, count: getCartCount() } : r;
   }
 
   function setCartQty(productId, qty) {
     const product = getProductById(productId);
     const list = getCart();
     const idx = list.findIndex((i) => i.id === productId);
-    if (idx === -1) return { ok: false, error: "Item not in cart." };
-
+    if (idx === -1) return { ok: false };
     const next = Math.floor(Number(qty) || 0);
-    if (next <= 0) {
-      list.splice(idx, 1);
-    } else {
-      const max = product && product.stock > 0 ? product.stock : 99;
-      list[idx].qty = Math.min(max, next);
-    }
-    const res = writeJson(KEYS.cart, list);
-    return res.ok ? { ok: true, count: getCartCount() } : res;
+    if (next <= 0) list.splice(idx, 1);
+    else list[idx].qty = Math.min(product && product.stock > 0 ? product.stock : 99, next);
+    const r = writeLocal(KEYS.cart, list);
+    return r.ok ? { ok: true, count: getCartCount() } : r;
   }
 
   function removeFromCart(productId) {
-    const list = getCart().filter((i) => i.id !== productId);
-    const res = writeJson(KEYS.cart, list);
-    return res.ok ? { ok: true, count: getCartCount() } : res;
+    const r = writeLocal(KEYS.cart, getCart().filter((i) => i.id !== productId));
+    return r.ok ? { ok: true, count: getCartCount() } : r;
   }
-
-  function clearCart() {
-    return writeJson(KEYS.cart, []);
-  }
+  function clearCart() { return writeLocal(KEYS.cart, []); }
 
   function computeTotals(items = getCart()) {
-    let pricedSubtotal = 0;
-    let mrpTotal = 0;
-    let savings = 0;
-    let pricedUnits = 0;
-    let requestUnits = 0;
-    let totalUnits = 0;
-
+    let pricedSubtotal = 0, mrpTotal = 0, savings = 0, pricedUnits = 0, requestUnits = 0, totalUnits = 0;
     items.forEach(({ id, qty }) => {
       const p = getProductById(id);
       if (!p) return;
@@ -507,44 +564,36 @@
         requestUnits += qty;
       }
     });
-
     return { pricedSubtotal, mrpTotal, savings, pricedUnits, requestUnits, totalUnits };
   }
 
   function formatTotalsLabel(totals, settings = getSettings()) {
     if (totals.totalUnits === 0) return "—";
-    if (totals.pricedUnits > 0 && totals.requestUnits === 0) {
-      return formatMoney(totals.pricedSubtotal, settings);
-    }
-    if (totals.pricedUnits > 0 && totals.requestUnits > 0) {
-      return `${formatMoney(totals.pricedSubtotal, settings)} + ${totals.requestUnits} item(s) on request`;
-    }
+    if (totals.pricedUnits > 0 && totals.requestUnits === 0) return formatMoney(totals.pricedSubtotal, settings);
+    if (totals.pricedUnits > 0 && totals.requestUnits > 0) return `${formatMoney(totals.pricedSubtotal, settings)} + ${totals.requestUnits} item(s) on request`;
     return settings.priceOnRequestLabel || "Price on Request";
   }
 
-  /* ==================== ACCOUNT ==================== */
-  function getAccount() {
-    return readJson(KEYS.account, { name: "", phone: "", area: "", address: "" });
-  }
-
+  /* ==================== CUSTOMER PROFILE (LOCAL) ==================== */
+  function getAccount() { return readLocal(KEYS.account, { name: "", phone: "", area: "", address: "" }); }
   function saveAccount(data) {
-    const clean = {
+    return writeLocal(KEYS.account, {
       name: String(data.name || "").trim(),
       phone: String(data.phone || "").trim(),
       area: String(data.area || "").trim(),
       address: String(data.address || "").trim()
-    };
-    return writeJson(KEYS.account, clean);
+    });
   }
 
-  /* ==================== ORDERS ==================== */
+  /* ==================== ORDERS (CLOUD + LOCAL CUSTOMER HISTORY) ==================== */
   function getOrders() {
-    const list = readJson(KEYS.orders, []);
-    return Array.isArray(list) ? list : [];
+    const local = readLocal(KEYS.localOrders, []);
+    return Array.isArray(local) ? local : [];
   }
 
-  function recordOrder(orderData) {
-    const list = getOrders();
+  function getAdminOrders() { return cache.adminOrders; }
+
+  async function recordOrderAsync(orderData) {
     const order = {
       id: "HE-" + Date.now().toString(36).toUpperCase().slice(-6),
       createdAt: new Date().toISOString(),
@@ -556,153 +605,110 @@
       note: orderData.note || "",
       message: orderData.message || ""
     };
-    list.unshift(order);
-    const res = writeJson(KEYS.orders, list.slice(0, 50));
-    return res.ok ? { ok: true, order } : res;
-  }
 
-  function updateOrderStatus(orderId, status) {
-    const list = getOrders();
-    const order = list.find((o) => o.id === orderId);
-    if (!order) return { ok: false };
-    order.status = status;
-    return writeJson(KEYS.orders, list);
-  }
+    // Save locally so the customer sees THEIR own order history on account.html
+    const local = getOrders();
+    local.unshift(order);
+    writeLocal(KEYS.localOrders, local.slice(0, 50));
 
-  /* ==================== IMAGE COMPRESSION ==================== */
-  function compressImageFile(file, maxDimension = 960, quality = 0.78) {
-    return new Promise((resolve, reject) => {
-      if (!file || !file.type.startsWith("image/")) {
-        reject(new Error("Please choose a valid image file (JPG, PNG, or WebP)."));
-        return;
-      }
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Could not read image file."));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("Could not decode image file."));
-        img.onload = () => {
-          let { width, height } = img;
-          if (width > maxDimension || height > maxDimension) {
-            if (width >= height) {
-              height = Math.round((height * maxDimension) / width);
-              width = maxDimension;
-            } else {
-              width = Math.round((width * maxDimension) / height);
-              height = maxDimension;
-            }
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-          try {
-            const dataUrl = canvas.toDataURL("image/jpeg", quality);
-            resolve(dataUrl);
-          } catch (err) {
-            reject(err);
-          }
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  /* ==================== STORAGE USAGE & BACKUP ==================== */
-  function getStorageUsage() {
-    let bytes = 0;
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        const v = localStorage.getItem(k);
-        bytes += (k.length + (v ? v.length : 0)) * 2;
-      }
-    } catch {
-      return { usedKB: 0, approxLimitKB: 5120, pct: 0 };
+    // Also insert into Supabase `orders` table (public INSERT allowed by RLS)
+    let cloudSaved = false;
+    if (sb && cache.supabaseReady) {
+      const { error } = await sb.from("orders").insert({
+        id: order.id,
+        status: order.status,
+        items: order.items,
+        totals: order.totals,
+        customer: order.customer,
+        preference: order.preference,
+        note: order.note,
+        message: order.message,
+        created_at: order.createdAt
+      });
+      cloudSaved = !error;
     }
-    const usedKB = Math.round(bytes / 1024);
-    const approxLimitKB = 5120;
-    return {
-      usedKB,
-      approxLimitKB,
-      pct: Math.min(100, Math.round((usedKB / approxLimitKB) * 100))
-    };
+    return { ok: true, order, cloudSaved };
   }
 
+  async function fetchAdminOrdersAsync() {
+    if (!sb) return [];
+    const { data, error } = await sb.from("orders").select("*").order("created_at", { ascending: false });
+    if (error) return [];
+    cache.adminOrders = (data || []).map((o) => ({
+      id: o.id,
+      createdAt: o.created_at,
+      status: o.status,
+      items: o.items || [],
+      totals: o.totals || {},
+      customer: o.customer || {},
+      preference: o.preference || "",
+      note: o.note || "",
+      message: o.message || ""
+    }));
+    return cache.adminOrders;
+  }
+
+  async function updateOrderStatusAsync(orderId, status) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    const { error } = await sb.from("orders").update({ status }).eq("id", orderId);
+    if (error) return { ok: false, error: error.message };
+    const o = cache.adminOrders.find((x) => x.id === orderId);
+    if (o) o.status = status;
+    return { ok: true };
+  }
+
+  /* ==================== JSON BACKUP EXPORT ==================== */
   function exportBackupJson() {
     return JSON.stringify(
       {
         app: "Happy Electronics",
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         settings: getSettings(),
         categories: getCategories(),
         products: getProducts(),
-        orders: getOrders()
+        orders: getAdminOrders()
       },
       null,
       2
     );
   }
 
-  function importBackupJson(jsonText) {
-    try {
-      const data = JSON.parse(jsonText);
-      if (!data || !Array.isArray(data.products)) {
-        return { ok: false, error: "Invalid backup file format." };
-      }
-      if (Array.isArray(data.categories) && data.categories.length > 0) {
-        const r1 = saveCategories(data.categories);
-        if (!r1.ok) return r1;
-      }
-      const r2 = saveProducts(data.products.map(normalizeProduct));
-      if (!r2.ok) return r2;
-      if (data.settings && typeof data.settings === "object") {
-        saveSettings(data.settings);
-      }
-      if (Array.isArray(data.orders)) {
-        writeJson(KEYS.orders, data.orders);
-      }
-      return { ok: true, count: data.products.length };
-    } catch {
-      return { ok: false, error: "Could not parse JSON backup file." };
-    }
-  }
-
   window.HEStore = {
-    KEYS,
+    sb,
+    init,
+    getSyncStatus,
+    resolveAssetUrl,
     escapeHtml,
     slugify,
     makeId,
+    getSession,
+    signInAdmin,
+    signOutAdmin,
     getSettings,
-    saveSettings,
+    saveSettingsAsync,
     getWeb3FormsKey,
     getContactEmail,
-    buildMailtoUrl,
     sendOrderViaWeb3Forms,
     getCategories,
-    saveCategories,
-    addCategory,
-    deleteCategory,
     getCategoryById,
     getSubcategories,
     getSubcategoryById,
-    addSubcategory,
-    deleteSubcategory,
+    addCategoryAsync,
+    deleteCategoryAsync,
+    addSubcategoryAsync,
+    deleteSubcategoryAsync,
     getProducts,
     getProductById,
-    upsertProduct,
-    deleteProduct,
-    updateProductStock,
+    upsertProductAsync,
+    deleteProductAsync,
+    updateProductStockAsync,
     getProductCover,
     hasValidPrice,
     formatMoney,
     getDiscountPercent,
     getStockInfo,
+    uploadProductImageAsync,
     getCart,
     getCartCount,
     addToCart,
@@ -714,11 +720,10 @@
     getAccount,
     saveAccount,
     getOrders,
-    recordOrder,
-    updateOrderStatus,
-    compressImageFile,
-    getStorageUsage,
-    exportBackupJson,
-    importBackupJson
+    getAdminOrders,
+    recordOrderAsync,
+    fetchAdminOrdersAsync,
+    updateOrderStatusAsync,
+    exportBackupJson
   };
 })();

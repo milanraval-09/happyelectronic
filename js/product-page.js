@@ -31,10 +31,10 @@
         <div class="empty-card">
           <div class="empty-card__icon">${UI.svgIcon("box", 28)}</div>
           <h2>Product not found</h2>
-          <p>This product may have been removed or the link is incomplete. Browse your catalog or add products from the Admin Dashboard.</p>
+          <p>This product may have been removed or the link is incomplete.</p>
           <div class="empty-card__actions">
             <a href="products.html" class="btn btn--primary">Browse Products</a>
-            <a href="admin.html" class="btn btn--outline">Open Admin Dashboard</a>
+            <a href="index.html" class="btn btn--outline">Back to Home</a>
           </div>
         </div>`;
       return;
@@ -167,9 +167,6 @@
             <button type="button" class="btn btn--email btn--block" id="pdpEmailBtn">
               ${UI.svgIcon("mail", 17)} Email Order
             </button>
-            <a href="admin.html?tab=add&edit=${encodeURIComponent(product.id)}" class="btn btn--outline btn--sm btn--block" style="margin-top:0.35rem;">
-              ${UI.svgIcon("edit", 14)} Edit Product (Admin)
-            </a>
           </div>
 
           <p class="pdp-buybox__note">
@@ -237,7 +234,10 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
+    UI.renderHeader("products");
+    UI.renderFooter();
+    await S.init();
     UI.renderHeader("products");
     UI.renderFooter();
     renderPage();
