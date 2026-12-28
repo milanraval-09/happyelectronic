@@ -38,6 +38,17 @@ window.DEFAULT_STORE_CONFIG = {
   pincode: "",
   openingHours: "",
 
+  /**
+   * Direct UPI QR & COD Payment Settings (configure live in Admin Panel)
+   * Leave upiId & upiQrUrl blank until you enter your real business UPI details.
+   */
+  upiId: "",
+  upiPayeeName: "Happy Electronics",
+  upiQrUrl: "",
+  paymentInstructions: "",
+  enableUpi: true,
+  enableCod: true,
+
   currencySymbol: "₹",
   currencyLocale: "en-IN",
   priceOnRequestLabel: "Price on Request",

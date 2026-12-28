@@ -462,24 +462,52 @@
       .map((o) => {
         const dt = o.createdAt ? new Date(o.createdAt).toLocaleString("en-IN") : "";
         const itemsTxt = (o.items || []).map((i) => `${S.escapeHtml(i.name)} × ${i.qty}`).join(", ");
+        const payMethod = o.paymentMethod || "COD / Pay at Store";
+        const payStatus = o.paymentStatus || (payMethod === "Direct UPI QR" ? "Pending Verification" : "COD Pending");
+        const isUpiPending = payMethod === "Direct UPI QR" && payStatus === "Pending Verification";
+        const payBadgeCls =
+          payStatus === "Paid (Verified)"
+            ? "pay-badge--verified"
+            : payStatus === "Pending Verification"
+            ? "pay-badge--pending"
+            : payStatus === "Refunded"
+            ? "pay-badge--refunded"
+            : "pay-badge--unpaid";
+
         return `
           <div class="order-card">
             <div class="order-card__head">
               <div>
                 <strong>#${S.escapeHtml(o.id)}</strong> • ${S.escapeHtml(o.customer?.name || "Customer")}
                 <div style="font-size:0.78rem;color:var(--text-500);">${S.escapeHtml(dt)} ${o.customer?.phone ? `• ${S.escapeHtml(o.customer.phone)}` : ""}</div>
-                ${o.customer?.address ? `<div style="font-size:0.78rem;color:var(--text-700);">Address: ${S.escapeHtml(o.customer.address)} (${S.escapeHtml(o.preference || "")})</div>` : ""}
+                ${o.customer?.address ? `<div style="font-size:0.78rem;color:var(--text-700);">Address: ${S.escapeHtml(o.customer.address)} (${S.escapeHtml(o.preference || "")})</div>` : `<div style="font-size:0.78rem;color:var(--text-500);">${S.escapeHtml(o.preference || "")}</div>`}
               </div>
-              <div style="display:flex;align-items:center;gap:0.5rem;">
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;">
                 <strong>${S.escapeHtml(o.totals ? S.formatTotalsLabel(o.totals, settings) : "—")}</strong>
-                <select data-order-status="${S.escapeHtml(o.id)}" style="padding:0.3rem 0.5rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.8rem;font-weight:600;">
-                  ${["Sent via Email", "New Order", "Confirmed", "Completed", "Cancelled"]
+                <select data-order-status="${S.escapeHtml(o.id)}" aria-label="Order status" style="padding:0.3rem 0.5rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.8rem;font-weight:600;">
+                  ${["New Order", "Payment Pending Verification", "Sent via Email", "Confirmed", "Completed", "Cancelled"]
                     .map((s) => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`)
                     .join("")}
                 </select>
               </div>
             </div>
-            <div style="font-size:0.86rem;color:var(--text-700);">${itemsTxt}</div>
+            <div style="font-size:0.86rem;color:var(--text-700);margin-bottom:0.55rem;">${itemsTxt}</div>
+            <div class="order-pay-bar">
+              <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                <span class="pay-badge pay-badge--method">${S.escapeHtml(payMethod)}</span>
+                <span class="pay-badge ${payBadgeCls}">${S.escapeHtml(payStatus)}</span>
+                ${o.utrNumber ? `<span class="pay-utr">UTR: <strong>${S.escapeHtml(o.utrNumber)}</strong></span>` : ""}
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;font-weight:600;color:var(--text-500);">
+                Payment:
+                <select data-pay-status="${S.escapeHtml(o.id)}" aria-label="Payment status" style="padding:0.25rem 0.45rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.78rem;font-weight:600;background:#fff;">
+                  ${["Pending Verification", "Paid (Verified)", "COD Pending", "Unpaid", "Awaiting Final Price", "Refunded"]
+                    .map((s) => `<option value="${s}" ${payStatus === s ? "selected" : ""}>${s}</option>`)
+                    .join("")}
+                </select>
+              </label>
+            </div>
+            ${isUpiPending ? `<div class="order-verify-tip">Verify UTR / amount inside your Bank, GPay or PhonePe app before marking <strong>Paid (Verified)</strong> and dispatching.</div>` : ""}
           </div>`;
       }).join("");
 
@@ -489,9 +517,34 @@
         UI.toast(res.ok ? "Order status updated!" : res.error || "Update failed", res.ok ? "success" : "error");
       });
     });
+
+    mount.querySelectorAll("[data-pay-status]").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        const res = await S.updateOrderPaymentStatusAsync(sel.dataset.payStatus, sel.value);
+        if (res.ok) {
+          UI.toast("Payment status updated!", "success");
+          renderOrdersTab();
+        } else {
+          UI.toast(res.error || "Could not update payment status", "error");
+        }
+      });
+    });
   }
 
   /* ==================== SETTINGS TAB ==================== */
+  function renderQrPreview(url) {
+    const box = document.getElementById("stUpiQrPreview");
+    const remBtn = document.getElementById("removeQrBtn");
+    const clean = String(url || "").trim();
+    if (clean) {
+      box.innerHTML = `<img src="${S.escapeHtml(S.resolveAssetUrl(clean))}" alt="UPI QR preview" />`;
+      remBtn.hidden = false;
+    } else {
+      box.innerHTML = `<span class="hint">No QR uploaded</span>`;
+      remBtn.hidden = true;
+    }
+  }
+
   function loadSettingsForm() {
     const st = S.getSettings();
     document.getElementById("stStoreName").value = st.storeName || "";
@@ -501,6 +554,13 @@
     document.getElementById("stStreet").value = st.streetAddress || "";
     document.getElementById("stLandmark").value = st.landmark || "";
     document.getElementById("stHours").value = st.openingHours || "";
+    document.getElementById("stEnableUpi").checked = st.enableUpi !== false;
+    document.getElementById("stEnableCod").checked = st.enableCod !== false;
+    document.getElementById("stUpiId").value = st.upiId || "";
+    document.getElementById("stUpiPayee").value = st.upiPayeeName || st.storeName || "Happy Electronics";
+    document.getElementById("stUpiQrUrl").value = st.upiQrUrl || "";
+    document.getElementById("stPaymentNote").value = st.paymentInstructions || "";
+    renderQrPreview(st.upiQrUrl || "");
   }
 
   /* ==================== EVENTS ==================== */
@@ -668,6 +728,36 @@
       }
     });
 
+    // QR Photo Upload in Store Settings
+    const qrBtn = document.getElementById("uploadQrBtn");
+    const qrInput = document.getElementById("stUpiQrFile");
+    const qrUrlInp = document.getElementById("stUpiQrUrl");
+    const qrRemBtn = document.getElementById("removeQrBtn");
+
+    qrBtn.addEventListener("click", () => qrInput.click());
+    qrInput.addEventListener("change", async () => {
+      const file = qrInput.files?.[0];
+      qrInput.value = "";
+      if (!file) return;
+      qrBtn.disabled = true;
+      qrBtn.textContent = "Uploading QR...";
+      const res = await S.uploadQrImageAsync(file);
+      qrBtn.disabled = false;
+      qrBtn.textContent = "Upload QR Photo";
+      if (res.ok) {
+        qrUrlInp.value = res.url;
+        renderQrPreview(res.url);
+        UI.toast("QR uploaded! Click 'Save Store Settings' to go live.", "success");
+      } else {
+        UI.toast(res.error || "QR upload failed", "error");
+      }
+    });
+    qrUrlInp.addEventListener("input", () => renderQrPreview(qrUrlInp.value));
+    qrRemBtn.addEventListener("click", () => {
+      qrUrlInp.value = "";
+      renderQrPreview("");
+    });
+
     document.getElementById("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const res = await S.saveSettingsAsync({
@@ -677,9 +767,15 @@
         email: document.getElementById("stEmail").value.trim(),
         streetAddress: document.getElementById("stStreet").value.trim(),
         landmark: document.getElementById("stLandmark").value.trim(),
-        openingHours: document.getElementById("stHours").value.trim()
+        openingHours: document.getElementById("stHours").value.trim(),
+        enableUpi: document.getElementById("stEnableUpi").checked,
+        enableCod: document.getElementById("stEnableCod").checked,
+        upiId: document.getElementById("stUpiId").value.trim(),
+        upiPayeeName: document.getElementById("stUpiPayee").value.trim() || "Happy Electronics",
+        upiQrUrl: document.getElementById("stUpiQrUrl").value.trim(),
+        paymentInstructions: document.getElementById("stPaymentNote").value.trim()
       });
-      if (res.ok) { UI.renderHeader("admin"); UI.renderFooter(); UI.toast("Store settings saved live!", "success"); }
+      if (res.ok) { UI.renderHeader("admin"); UI.renderFooter(); UI.toast("Store & payment settings saved live!", "success"); }
       else UI.toast(res.error || "Could not save settings", "error");
     });
   }

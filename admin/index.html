@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../css/styles.css?v=sb1" />
+  <link rel="stylesheet" href="../css/styles.css?v=pay1" />
   <script>
     window.HE_BASE_PATH = "../";
     window.HE_ADMIN_MODE = true;
@@ -327,6 +327,64 @@
                   <label for="stLandmark">Landmark &amp; Pincode</label>
                   <input type="text" id="stLandmark" placeholder="Near landmark, 385001" />
                 </div>
+
+                <!-- Payment Settings: Direct UPI QR + COD -->
+                <div class="admin-payment-box">
+                  <div class="admin-payment-box__head">
+                    <h3>Payment Settings — Direct UPI QR &amp; COD</h3>
+                    <p>Configure your real business UPI ID and QR code photo so customers can pay directly (0% fee). Leave blank if not ready yet.</p>
+                  </div>
+
+                  <div class="form-grid" style="margin-bottom:0.65rem;">
+                    <label class="check-row">
+                      <input type="checkbox" id="stEnableUpi" checked />
+                      <span>Enable Direct UPI QR Payment</span>
+                    </label>
+                    <label class="check-row">
+                      <input type="checkbox" id="stEnableCod" checked />
+                      <span>Enable Cash on Delivery / Pay at Store</span>
+                    </label>
+                  </div>
+
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label for="stUpiId">Your Business UPI ID</label>
+                      <input type="text" id="stUpiId" placeholder="e.g. yourshop@okaxis or yourname@ybl" />
+                    </div>
+                    <div class="form-group">
+                      <label for="stUpiPayee">Payee / Shop Name on UPI</label>
+                      <input type="text" id="stUpiPayee" placeholder="Happy Electronics" />
+                    </div>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Upload Your Official UPI QR Code Photo</label>
+                    <div class="admin-qr-row">
+                      <div class="admin-qr-preview" id="stUpiQrPreview">
+                        <span class="hint">No QR uploaded</span>
+                      </div>
+                      <div style="flex:1;min-width:220px;display:grid;gap:0.5rem;">
+                        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+                          <button type="button" class="btn btn--sky btn--sm" id="uploadQrBtn">Upload QR Photo</button>
+                          <button type="button" class="btn btn--danger-outline btn--sm" id="removeQrBtn" hidden>Remove QR</button>
+                          <input type="file" id="stUpiQrFile" accept="image/*" hidden />
+                        </div>
+                        <input type="text" id="stUpiQrUrl" placeholder="Or paste QR image URL (https://...)" />
+                        <small class="hint">Download your QR photo directly from GPay Business / PhonePe Business / Paytm / Bank app.</small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="form-group" style="margin-bottom:0.65rem;">
+                    <label for="stPaymentNote">Customer Payment Instructions (optional)</label>
+                    <input type="text" id="stPaymentNote" placeholder="e.g. Please pay exact total and enter your 12-digit UTR number." />
+                  </div>
+
+                  <div class="wa-alert" style="margin:0;">
+                    <strong>Security reminder:</strong> Never trust screenshots or UTR numbers alone. Always open your own <strong>GPay / PhonePe / Bank app</strong> and confirm the money was received before dispatching any order.
+                  </div>
+                </div>
+
                 <button type="submit" class="btn btn--primary btn--lg">Save Store Settings</button>
               </form>
             </div>
@@ -339,9 +397,9 @@
   <div id="siteFooterMount"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../js/config.js?v=sb1"></script>
-  <script src="../js/store.js?v=sb1"></script>
-  <script src="../js/ui.js?v=sb1"></script>
-  <script src="../js/admin-page.js?v=sb1"></script>
+  <script src="../js/config.js?v=pay1"></script>
+  <script src="../js/store.js?v=pay1"></script>
+  <script src="../js/ui.js?v=pay1"></script>
+  <script src="../js/admin-page.js?v=pay1"></script>
 </body>
 </html>

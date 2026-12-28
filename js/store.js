@@ -178,7 +178,13 @@
             landmark: d.landmark || "",
             pincode: d.pincode || "",
             openingHours: d.opening_hours || "",
-            announcementText: d.announcement_text || window.DEFAULT_STORE_CONFIG?.announcementText || ""
+            announcementText: d.announcement_text || window.DEFAULT_STORE_CONFIG?.announcementText || "",
+            upiId: d.upi_id || "",
+            upiPayeeName: d.upi_payee_name || d.store_name || "Happy Electronics",
+            upiQrUrl: d.upi_qr_url || "",
+            paymentInstructions: d.payment_instructions || "",
+            enableUpi: d.enable_upi !== undefined ? Boolean(d.enable_upi) : true,
+            enableCod: d.enable_cod !== undefined ? Boolean(d.enable_cod) : true
           };
         }
 
@@ -247,6 +253,24 @@
     return String(settings.email || "").trim();
   }
 
+  function hasUpiConfigured(settings = getSettings()) {
+    return Boolean(String(settings.upiId || "").trim() || String(settings.upiQrUrl || "").trim());
+  }
+
+  function buildUpiDeepLink({ upiId = "", payeeName = "Happy Electronics", amount = 0, note = "" } = {}) {
+    const cleanId = String(upiId || "").trim();
+    if (!cleanId) return "";
+    const params = new URLSearchParams();
+    params.set("pa", cleanId);
+    params.set("pn", String(payeeName || "Happy Electronics").trim());
+    if (Number.isFinite(Number(amount)) && Number(amount) > 0) {
+      params.set("am", Number(amount).toFixed(2));
+    }
+    params.set("cu", "INR");
+    if (note) params.set("tn", String(note).trim().slice(0, 50));
+    return `upi://pay?${params.toString()}`;
+  }
+
   async function saveSettingsAsync(partial) {
     if (!sb) return { ok: false, error: "Supabase unavailable." };
     const next = { ...cache.settings, ...partial };
@@ -265,10 +289,24 @@
       pincode: next.pincode || "",
       opening_hours: next.openingHours || "",
       announcement_text: next.announcementText || "",
+      upi_id: String(next.upiId || "").trim(),
+      upi_payee_name: String(next.upiPayeeName || "Happy Electronics").trim(),
+      upi_qr_url: String(next.upiQrUrl || "").trim(),
+      payment_instructions: String(next.paymentInstructions || "").trim(),
+      enable_upi: next.enableUpi !== undefined ? Boolean(next.enableUpi) : true,
+      enable_cod: next.enableCod !== undefined ? Boolean(next.enableCod) : true,
       updated_at: new Date().toISOString()
     };
     const { error } = await sb.from("store_settings").upsert(row);
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      if (/upi_|payment_instructions|enable_upi|enable_cod/i.test(error.message || "")) {
+        return {
+          ok: false,
+          error: "Payment columns missing in Supabase. Run supabase-payment-migration.sql in SQL Editor first."
+        };
+      }
+      return { ok: false, error: error.message };
+    }
     cache.settings = next;
     return { ok: true };
   }
@@ -279,6 +317,9 @@
     subject = "",
     customer = {},
     preference = "Store Pickup",
+    paymentMethod = "COD / Pay at Store",
+    paymentStatus = "Unpaid",
+    utrNumber = "",
     note = "",
     totals = {},
     message = "",
@@ -291,12 +332,15 @@
 
     const payload = {
       access_key: accessKey,
-      subject: subject || `New Order ${orderId ? `#${orderId} ` : ""}— ${settings.storeName || "Happy Electronics"}`,
+      subject: subject || `New Order ${orderId ? `#${orderId} ` : ""}— ${paymentMethod} — ${settings.storeName || "Happy Electronics"}`,
       from_name: `${settings.storeName || "Happy Electronics"} Website`,
       order_id: orderId || "-",
       customer_name: customer.name || "-",
       customer_phone: customer.phone || "-",
       order_option: preference,
+      payment_method: paymentMethod || "-",
+      payment_status: paymentStatus || "-",
+      utr_number: utrNumber || "-",
       delivery_address: customer.address || customer.area || "-",
       customer_note: note || "-",
       total_quantity: String(totals.totalUnits ?? "-"),
@@ -493,6 +537,25 @@
     }
   }
 
+  async function uploadQrImageAsync(file) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    try {
+      if (!file || !file.type.startsWith("image/")) {
+        return { ok: false, error: "Please select a valid QR image (PNG, JPG, WebP)." };
+      }
+      // Keep QR crisp & scannable at high quality (max 900px)
+      const blob = await compressToBlob(file, 900, 0.94);
+      const bucket = SB_CFG.storageBucket || "product-images";
+      const fileName = `settings/upi-qr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
+      const { error } = await sb.storage.from(bucket).upload(fileName, blob, { contentType: "image/jpeg", upsert: false });
+      if (error) return { ok: false, error: error.message };
+      const { data } = sb.storage.from(bucket).getPublicUrl(fileName);
+      return { ok: true, url: data.publicUrl };
+    } catch (err) {
+      return { ok: false, error: err?.message || "QR image upload failed." };
+    }
+  }
+
   /* ==================== CART (LOCAL PER CUSTOMER BROWSER) ==================== */
   function getCart() {
     const raw = readLocal(KEYS.cart, []);
@@ -594,10 +657,17 @@
   function getAdminOrders() { return cache.adminOrders; }
 
   async function recordOrderAsync(orderData) {
+    const paymentMethod = String(orderData.paymentMethod || "COD / Pay at Store").trim();
+    const paymentStatus = String(orderData.paymentStatus || (paymentMethod === "Direct UPI QR" ? "Pending Verification" : "COD Pending")).trim();
+    const utrNumber = String(orderData.utrNumber || "").trim();
+
     const order = {
       id: "HE-" + Date.now().toString(36).toUpperCase().slice(-6),
       createdAt: new Date().toISOString(),
-      status: "Sent via Email",
+      status: paymentMethod === "Direct UPI QR" ? "Payment Pending Verification" : "New Order",
+      paymentMethod,
+      paymentStatus,
+      utrNumber,
       items: orderData.items || [],
       totals: orderData.totals || {},
       customer: orderData.customer || {},
@@ -614,7 +684,7 @@
     // Also insert into Supabase `orders` table (public INSERT allowed by RLS)
     let cloudSaved = false;
     if (sb && cache.supabaseReady) {
-      const { error } = await sb.from("orders").insert({
+      const baseRow = {
         id: order.id,
         status: order.status,
         items: order.items,
@@ -624,7 +694,18 @@
         note: order.note,
         message: order.message,
         created_at: order.createdAt
+      };
+      let { error } = await sb.from("orders").insert({
+        ...baseRow,
+        payment_method: order.paymentMethod,
+        payment_status: order.paymentStatus,
+        utr_number: order.utrNumber
       });
+      // Fallback if user hasn't run supabase-payment-migration.sql yet (details remain in `message`)
+      if (error && /payment_method|payment_status|utr_number/i.test(error.message || "")) {
+        const retry = await sb.from("orders").insert(baseRow);
+        error = retry.error;
+      }
       cloudSaved = !error;
     }
     return { ok: true, order, cloudSaved };
@@ -638,6 +719,9 @@
       id: o.id,
       createdAt: o.created_at,
       status: o.status,
+      paymentMethod: o.payment_method || "COD / Pay at Store",
+      paymentStatus: o.payment_status || "Unpaid",
+      utrNumber: o.utr_number || "",
       items: o.items || [],
       totals: o.totals || {},
       customer: o.customer || {},
@@ -654,6 +738,20 @@
     if (error) return { ok: false, error: error.message };
     const o = cache.adminOrders.find((x) => x.id === orderId);
     if (o) o.status = status;
+    return { ok: true };
+  }
+
+  async function updateOrderPaymentStatusAsync(orderId, paymentStatus) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    const { error } = await sb.from("orders").update({ payment_status: paymentStatus }).eq("id", orderId);
+    if (error) {
+      if (/payment_status/i.test(error.message || "")) {
+        return { ok: false, error: "Run supabase-payment-migration.sql in Supabase SQL Editor first." };
+      }
+      return { ok: false, error: error.message };
+    }
+    const o = cache.adminOrders.find((x) => x.id === orderId);
+    if (o) o.paymentStatus = paymentStatus;
     return { ok: true };
   }
 
@@ -686,6 +784,8 @@
     signInAdmin,
     signOutAdmin,
     getSettings,
+    hasUpiConfigured,
+    buildUpiDeepLink,
     saveSettingsAsync,
     getWeb3FormsKey,
     getContactEmail,
@@ -709,6 +809,7 @@
     getDiscountPercent,
     getStockInfo,
     uploadProductImageAsync,
+    uploadQrImageAsync,
     getCart,
     getCartCount,
     addToCart,
@@ -724,6 +825,7 @@
     recordOrderAsync,
     fetchAdminOrdersAsync,
     updateOrderStatusAsync,
+    updateOrderPaymentStatusAsync,
     exportBackupJson
   };
 })();

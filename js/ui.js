@@ -482,7 +482,15 @@
   }
 
   /* ==================== ORDER MESSAGE BUILDER ==================== */
-  function buildOrderMessage({ items, customer = {}, preference = "Store Pickup — Palanpur", note = "" }) {
+  function buildOrderMessage({
+    items,
+    customer = {},
+    preference = "Store Pickup — Palanpur",
+    paymentMethod = "COD / Pay at Store",
+    paymentStatus = "",
+    utrNumber = "",
+    note = ""
+  }) {
     const settings = S.getSettings();
     const totals = S.computeTotals(items);
     const lines = [
@@ -509,6 +517,11 @@
     lines.push(`Total Quantity: ${totals.totalUnits}`);
     lines.push(`Total Amount: ${S.formatTotalsLabel(totals, settings)}`);
     lines.push("");
+    lines.push("Payment Details:");
+    lines.push(`Method: ${paymentMethod || "COD / Pay at Store"}`);
+    if (paymentStatus) lines.push(`Status: ${paymentStatus}`);
+    if (utrNumber) lines.push(`UPI UTR / Ref No.: ${utrNumber}`);
+    lines.push("");
     lines.push("Customer Details:");
     lines.push(`Name: ${customer.name || "-"}`);
     lines.push(`Phone: ${customer.phone || "-"}`);
@@ -516,8 +529,111 @@
     lines.push(`Preference: ${preference}`);
     if (note) lines.push(`Note: ${note}`);
     lines.push("");
-    lines.push("Please confirm availability and final delivery/pickup details. Thank you!");
+    lines.push(
+      paymentMethod === "Direct UPI QR"
+        ? "Please verify the UPI payment in your bank/UPI app and confirm my order. Thank you!"
+        : "Please confirm availability and final delivery/pickup details. Thank you!"
+    );
     return lines.join("\n");
+  }
+
+  function openImageZoom(src, alt = "QR Code") {
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="modal modal--zoom" role="dialog" aria-modal="true" style="max-width:460px;text-align:center;">
+        <button type="button" class="btn btn--outline btn--sm" data-zoom-close style="position:absolute;top:0.75rem;right:0.75rem;">&times;</button>
+        <img src="${S.escapeHtml(src)}" alt="${S.escapeHtml(alt)}" />
+        <p style="font-size:0.84rem;color:var(--text-500);margin-top:0.65rem;">Scan with Google Pay, PhonePe, Paytm, or any UPI app</p>
+      </div>`;
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop || e.target.closest("[data-zoom-close]")) backdrop.remove();
+    });
+  }
+
+  function buildUpiPaymentPanelHtml({ totals, settings, prefix = "co", utrValue = "" }) {
+    const upiReady = S.hasUpiConfigured(settings);
+    const hasExactAmount = totals.pricedUnits > 0 && totals.requestUnits === 0 && totals.pricedSubtotal > 0;
+    const qrSrc = settings.upiQrUrl ? S.resolveAssetUrl(settings.upiQrUrl) : "";
+    const deepLink = hasExactAmount && settings.upiId
+      ? S.buildUpiDeepLink({
+          upiId: settings.upiId,
+          payeeName: settings.upiPayeeName || settings.storeName || "Happy Electronics",
+          amount: totals.pricedSubtotal,
+          note: `${settings.storeName || "Happy Electronics"} Order`
+        })
+      : "";
+
+    if (!upiReady) {
+      return `
+        <div class="upi-pay-card">
+          <div class="upi-pay-card__warn">
+            <strong>UPI details not set up yet.</strong>
+            <span>Please select <strong>Cash on Delivery / Pay at Store</strong> for now, or wait until the store adds its official UPI QR code.</span>
+          </div>
+        </div>`;
+    }
+
+    if (!hasExactAmount) {
+      return `
+        <div class="upi-pay-card">
+          <div class="upi-pay-card__head">
+            <strong>Direct UPI QR Payment</strong>
+            <span>Price Pending</span>
+          </div>
+          <p class="upi-pay-card__note">
+            Your order includes item(s) marked <strong>Price on Request</strong>. Please submit your order now without paying — our store will confirm the final total before you pay via UPI.
+          </p>
+        </div>`;
+    }
+
+    return `
+      <div class="upi-pay-card">
+        <div class="upi-pay-card__head">
+          <strong>Pay ${S.formatMoney(totals.pricedSubtotal, settings)} via UPI</strong>
+          <span class="upi-zero-fee">0% Fee</span>
+        </div>
+
+        ${
+          qrSrc
+            ? `<div class="upi-qr-box">
+                <img src="${S.escapeHtml(qrSrc)}" alt="Official UPI QR Code" class="upi-qr-img" data-zoom-qr="${S.escapeHtml(qrSrc)}" title="Tap to enlarge QR code" />
+                <small>Scan using GPay, PhonePe, Paytm, or any UPI app (tap QR to enlarge)</small>
+              </div>`
+            : ""
+        }
+
+        ${
+          settings.upiId
+            ? `<div class="upi-id-row">
+                <div>
+                  <small>UPI ID</small>
+                  <strong>${S.escapeHtml(settings.upiId)}</strong>
+                </div>
+                <button type="button" class="btn btn--outline btn--sm" data-copy-upi="${S.escapeHtml(settings.upiId)}">Copy</button>
+              </div>`
+            : ""
+        }
+
+        ${
+          deepLink
+            ? `<a href="${S.escapeHtml(deepLink)}" class="btn btn--sky btn--sm btn--block" style="margin-bottom:0.65rem;">
+                Open UPI App (Pay ${S.formatMoney(totals.pricedSubtotal, settings)})
+              </a>`
+            : ""
+        }
+
+        ${settings.paymentInstructions ? `<p class="upi-pay-card__note">${S.escapeHtml(settings.paymentInstructions)}</p>` : ""}
+
+        <div class="form-group" style="margin:0.55rem 0 0.4rem;">
+          <label for="${prefix}Utr">12-Digit UPI UTR / Transaction Ref No. <span class="req">*</span></label>
+          <input type="text" id="${prefix}Utr" inputmode="numeric" maxlength="16" value="${S.escapeHtml(utrValue)}" placeholder="e.g. 412345678901" />
+        </div>
+        <div class="upi-safe-note">
+          After paying, enter your 12-digit UTR number from GPay / PhonePe / Paytm. Your order is confirmed once our shop verifies payment in our bank/UPI app.
+        </div>
+      </div>`;
   }
 
   /* ==================== SECURE EMAIL ORDER MODAL (WEB3FORMS) ==================== */
@@ -534,6 +650,9 @@
     const account = S.getAccount();
     const singleProd = validItems.length === 1 ? S.getProductById(validItems[0].id) : null;
     const maxSingleQty = singleProd && singleProd.stock > 0 ? Math.min(99, singleProd.stock) : 20;
+    const allowCod = settings.enableCod !== false;
+    const allowUpi = settings.enableUpi !== false && S.hasUpiConfigured(settings);
+    const defaultPay = allowCod ? "COD" : allowUpi ? "UPI" : "COD";
 
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
@@ -591,6 +710,29 @@
             </div>
 
             <div class="form-group">
+              <label>Payment Method <span class="req">*</span></label>
+              <div class="fulfillment-toggle" id="emPayToggle" role="radiogroup" aria-label="Payment method">
+                ${
+                  allowCod
+                    ? `<label class="fulfillment-opt ${defaultPay === "COD" ? "is-selected" : ""}">
+                        <input type="radio" name="emPayMethod" value="COD" ${defaultPay === "COD" ? "checked" : ""} />
+                        <span id="emCodLabel">Pay at Store</span>
+                      </label>`
+                    : ""
+                }
+                ${
+                  allowUpi
+                    ? `<label class="fulfillment-opt ${defaultPay === "UPI" ? "is-selected" : ""}">
+                        <input type="radio" name="emPayMethod" value="UPI" ${defaultPay === "UPI" ? "checked" : ""} />
+                        <span>Direct UPI QR</span>
+                      </label>`
+                    : ""
+                }
+              </div>
+            </div>
+            <div id="emUpiPanelMount"></div>
+
+            <div class="form-group">
               <label for="emCustAddr" id="emCustAddrLabel">Delivery Address <span style="font-weight:400;color:var(--text-500);">(optional for Store Pickup)</span></label>
               <input type="text" id="emCustAddr" value="${S.escapeHtml([account.address, account.area].filter(Boolean).join(", "))}" placeholder="House/flat no., street, area, landmark" />
             </div>
@@ -605,7 +747,7 @@
 
             <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:0.65rem;margin-top:0.5rem;">
               <button type="submit" class="btn btn--email btn--lg" id="emSendBtn">
-                ${svgIcon("mail", 17)} Send Order
+                ${svgIcon("mail", 17)} Place Order
               </button>
               <button type="button" class="btn btn--outline btn--lg" id="emCopyBtn">Copy Details</button>
             </div>
@@ -625,14 +767,72 @@
     document.addEventListener("keydown", onEsc);
 
     const getPref = () => backdrop.querySelector('input[name="emCustPref"]:checked')?.value || "Store Pickup";
+    const getPayChoice = () => backdrop.querySelector('input[name="emPayMethod"]:checked')?.value || defaultPay;
     const errorEl = backdrop.querySelector("#emModalError");
     const resultEl = backdrop.querySelector("#emModalResult");
     const sendBtn = backdrop.querySelector("#emSendBtn");
+    const upiMount = backdrop.querySelector("#emUpiPanelMount");
+
+    const getPayMeta = () => {
+      const totals = S.computeTotals(validItems);
+      const isUpi = getPayChoice() === "UPI";
+      const isDelivery = getPref() === "Home Delivery";
+      const hasExactAmount = totals.pricedUnits > 0 && totals.requestUnits === 0 && totals.pricedSubtotal > 0;
+      const utrInput = backdrop.querySelector("#emUtr");
+      const utr = utrInput ? utrInput.value.replace(/\s+/g, "") : "";
+      if (isUpi) {
+        return {
+          method: "Direct UPI QR",
+          status: hasExactAmount ? "Pending Verification" : "Awaiting Final Price",
+          utr,
+          needsUtr: hasExactAmount && S.hasUpiConfigured(settings)
+        };
+      }
+      return {
+        method: isDelivery ? "Cash on Delivery (COD)" : "Pay at Store",
+        status: isDelivery ? "COD Pending" : "Unpaid (Pay at Store)",
+        utr: "",
+        needsUtr: false
+      };
+    };
+
+    const bindUpiPanelActions = () => {
+      upiMount.querySelectorAll("[data-copy-upi]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ok = await copyText(btn.dataset.copyUpi);
+          toast(ok ? "UPI ID copied!" : "Copy failed", ok ? "success" : "error");
+        });
+      });
+      upiMount.querySelectorAll("[data-zoom-qr]").forEach((img) => {
+        img.addEventListener("click", () => openImageZoom(img.dataset.zoomQr, "UPI QR Code"));
+      });
+    };
+
+    const syncPayUI = () => {
+      const codLbl = backdrop.querySelector("#emCodLabel");
+      if (codLbl) codLbl.textContent = getPref() === "Home Delivery" ? "Cash on Delivery" : "Pay at Store";
+      backdrop.querySelectorAll("#emPayToggle .fulfillment-opt").forEach((lbl) => {
+        lbl.classList.toggle("is-selected", lbl.querySelector("input").checked);
+      });
+      if (getPayChoice() === "UPI") {
+        const prevUtr = backdrop.querySelector("#emUtr")?.value || "";
+        upiMount.innerHTML = buildUpiPaymentPanelHtml({
+          totals: S.computeTotals(validItems),
+          settings,
+          prefix: "em",
+          utrValue: prevUtr
+        });
+        bindUpiPanelActions();
+      } else {
+        upiMount.innerHTML = "";
+      }
+    };
 
     const syncTotal = () => {
       const totals = S.computeTotals(validItems);
       backdrop.querySelector("#emModalTotalLine").textContent = `Total: ${S.formatTotalsLabel(totals, settings)}`;
       backdrop.querySelector("#emQtyVal").textContent = String(validItems[0].qty);
+      syncPayUI();
     };
 
     const syncPrefUI = () => {
@@ -643,6 +843,7 @@
       backdrop.querySelector("#emCustAddrLabel").innerHTML = isDelivery
         ? `Delivery Address <span class="req">*</span>`
         : `Delivery Address <span style="font-weight:400;color:var(--text-500);">(optional for Store Pickup)</span>`;
+      syncPayUI();
     };
 
     const getCustomer = () => ({
@@ -653,10 +854,14 @@
 
     const getMessage = () => {
       const locationSuffix = settings.city ? ` — ${settings.city}` : "";
+      const pay = getPayMeta();
       return buildOrderMessage({
         items: validItems,
         customer: getCustomer(),
         preference: `${getPref()}${locationSuffix}`,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
         note: backdrop.querySelector("#emCustNote").value.trim()
       });
     };
@@ -675,6 +880,9 @@
     backdrop.querySelectorAll('input[name="emCustPref"]').forEach((r) => {
       r.addEventListener("change", () => { errorEl.hidden = true; syncPrefUI(); });
     });
+    backdrop.querySelectorAll('input[name="emPayMethod"]').forEach((r) => {
+      r.addEventListener("change", () => { errorEl.hidden = true; syncPayUI(); });
+    });
     backdrop.querySelector("#emCopyBtn").addEventListener("click", async () => {
       const ok = await copyText(getMessage());
       toast(ok ? "Order details copied!" : "Could not copy.", ok ? "success" : "error");
@@ -686,6 +894,7 @@
       const pref = getPref();
       const note = backdrop.querySelector("#emCustNote").value.trim();
       const botcheck = backdrop.querySelector("#emBotcheck").checked;
+      const pay = getPayMeta();
 
       if (!customer.name) {
         errorEl.textContent = "Please enter your name.";
@@ -705,6 +914,12 @@
         backdrop.querySelector("#emCustAddr").focus();
         return;
       }
+      if (pay.needsUtr && !/^\d{12}$/.test(pay.utr)) {
+        errorEl.textContent = "Please enter a valid 12-digit UPI UTR / Transaction Reference Number.";
+        errorEl.hidden = false;
+        backdrop.querySelector("#emUtr")?.focus();
+        return;
+      }
 
       errorEl.hidden = true;
       sendBtn.disabled = true;
@@ -721,6 +936,9 @@
         totals,
         customer,
         preference: pref,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
         note,
         message
       });
@@ -729,6 +947,9 @@
         orderId: orderRes.order?.id || "",
         customer,
         preference: pref,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
         note,
         totals,
         message,
@@ -736,13 +957,14 @@
       });
 
       sendBtn.disabled = false;
-      sendBtn.innerHTML = `${svgIcon("mail", 17)} Send Order`;
+      sendBtn.innerHTML = `${svgIcon("mail", 17)} Place Order`;
 
       if (sendRes.ok) {
         resultEl.innerHTML = `
           <div class="wa-ready-box" style="margin-bottom:0.65rem;">
-            <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} sent successfully!</strong>
-            <span>Happy Electronics has received your order details and will contact you shortly.</span>
+            <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} placed successfully!</strong>
+            <span>Payment: <strong>${S.escapeHtml(pay.method)}</strong>${pay.utr ? ` • UTR: <strong>${S.escapeHtml(pay.utr)}</strong>` : ""}</span>
+            <span>${pay.method === "Direct UPI QR" ? "Our shop will verify your payment in our bank/UPI app and confirm your order shortly." : "Happy Electronics has received your order details and will contact you shortly."}</span>
           </div>`;
         toast("Order sent successfully!", "success");
       } else {
@@ -766,7 +988,9 @@
     toast,
     copyText,
     showConfirmModal,
+    openImageZoom,
     buildOrderMessage,
+    buildUpiPaymentPanelHtml,
     openEmailOrderModal
   };
 })();

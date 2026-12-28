@@ -25,6 +25,10 @@
     }
 
     const totals = S.computeTotals(cart);
+    const allowCod = settings.enableCod !== false;
+    const allowUpi = settings.enableUpi !== false;
+    const upiConfigured = S.hasUpiConfigured(settings);
+    const defaultPay = allowCod ? "COD" : allowUpi && upiConfigured ? "UPI" : "COD";
 
     const rowsHtml = cart
       .map(({ id, qty }) => {
@@ -136,6 +140,30 @@
               <label for="coAddress" id="coAddressLabel">Delivery Address <span style="font-weight:400;color:var(--text-500);">(optional for Store Pickup)</span></label>
               <textarea id="coAddress" rows="2" placeholder="House/flat no., street, area, landmark, city">${S.escapeHtml([account.address, account.area].filter(Boolean).join(", "))}</textarea>
             </div>
+
+            <div class="form-group">
+              <label>Payment Method <span class="req">*</span></label>
+              <div class="fulfillment-toggle" id="coPayToggle" role="radiogroup" aria-label="Payment method">
+                ${
+                  allowCod
+                    ? `<label class="fulfillment-opt ${defaultPay === "COD" ? "is-selected" : ""}">
+                        <input type="radio" name="coPay" value="COD" ${defaultPay === "COD" ? "checked" : ""} />
+                        <span id="coCodLabel">Pay at Store</span>
+                      </label>`
+                    : ""
+                }
+                ${
+                  allowUpi
+                    ? `<label class="fulfillment-opt ${defaultPay === "UPI" ? "is-selected" : ""}">
+                        <input type="radio" name="coPay" value="UPI" ${defaultPay === "UPI" ? "checked" : ""} />
+                        <span>Direct UPI QR</span>
+                      </label>`
+                    : ""
+                }
+              </div>
+            </div>
+            <div id="coUpiMount"></div>
+
             <div class="form-group">
               <label for="coNote">Note (optional)</label>
               <input type="text" id="coNote" placeholder="Any delivery time or product note..." />
@@ -143,12 +171,12 @@
 
             <div class="form-error-box" id="coErrorBox" role="alert" hidden></div>
 
-          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-500);">Order Email Preview</div>
+            <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-500);">Order Summary Preview</div>
             <pre class="wa-preview-box" id="coPreview"></pre>
 
             <div style="display:grid;gap:0.55rem;">
               <button type="submit" class="btn btn--email btn--lg btn--block" id="coSendBtn">
-                ${UI.svgIcon("mail", 18)} Email Order
+                ${UI.svgIcon("mail", 18)} Place Order
               </button>
               <button type="button" class="btn btn--outline btn--block" id="coCopyBtn">Copy Order Message</button>
             </div>
@@ -164,6 +192,105 @@
       return checked ? checked.value : "Store Pickup";
     };
 
+    const getSelectedPay = () => {
+      const checked = document.querySelector('input[name="coPay"]:checked');
+      return checked ? checked.value : defaultPay;
+    };
+
+    const getPayMeta = () => {
+      const isUpi = getSelectedPay() === "UPI";
+      const isDelivery = getSelectedPref() === "Home Delivery";
+      const hasExactAmount = totals.pricedUnits > 0 && totals.requestUnits === 0 && totals.pricedSubtotal > 0;
+      const utrEl = document.getElementById("coUtr");
+      const utr = utrEl ? utrEl.value.replace(/\s+/g, "") : "";
+      if (isUpi) {
+        return {
+          isUpi: true,
+          method: "Direct UPI QR",
+          status: !upiConfigured
+            ? "Unpaid"
+            : hasExactAmount
+            ? "Pending Verification"
+            : "Awaiting Final Price",
+          utr,
+          needsUtr: upiConfigured && hasExactAmount,
+          upiBlocked: !upiConfigured
+        };
+      }
+      return {
+        isUpi: false,
+        method: isDelivery ? "Cash on Delivery (COD)" : "Pay at Store",
+        status: isDelivery ? "COD Pending" : "Unpaid (Pay at Store)",
+        utr: "",
+        needsUtr: false,
+        upiBlocked: false
+      };
+    };
+
+    const preview = document.getElementById("coPreview");
+    const errorBox = document.getElementById("coErrorBox");
+    const readyMount = document.getElementById("coReadyMount");
+    const upiMount = document.getElementById("coUpiMount");
+
+    const buildCurrentMsg = () => {
+      const pref = getSelectedPref();
+      const locationSuffix = settings.city ? ` — ${settings.city}` : "";
+      const pay = getPayMeta();
+      return UI.buildOrderMessage({
+        items: S.getCart(),
+        customer: {
+          name: document.getElementById("coName").value.trim(),
+          phone: document.getElementById("coPhone").value.trim(),
+          address: document.getElementById("coAddress").value.trim()
+        },
+        preference: `${pref}${locationSuffix}`,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
+        note: document.getElementById("coNote").value.trim()
+      });
+    };
+
+    const bindUpiCardEvents = () => {
+      upiMount.querySelectorAll("[data-copy-upi]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ok = await UI.copyText(btn.dataset.copyUpi);
+          UI.toast(ok ? "UPI ID copied!" : "Copy failed", ok ? "success" : "error");
+        });
+      });
+      upiMount.querySelectorAll("[data-zoom-qr]").forEach((img) => {
+        img.addEventListener("click", () => UI.openImageZoom(img.dataset.zoomQr, "Official UPI QR Code"));
+      });
+      const utrInp = document.getElementById("coUtr");
+      if (utrInp) {
+        utrInp.addEventListener("input", () => {
+          errorBox.hidden = true;
+          preview.textContent = buildCurrentMsg();
+        });
+      }
+    };
+
+    const syncPayUI = () => {
+      const codLbl = document.getElementById("coCodLabel");
+      if (codLbl) codLbl.textContent = getSelectedPref() === "Home Delivery" ? "Cash on Delivery" : "Pay at Store";
+      document.querySelectorAll("#coPayToggle .fulfillment-opt").forEach((lbl) => {
+        lbl.classList.toggle("is-selected", lbl.querySelector("input").checked);
+      });
+      if (getSelectedPay() === "UPI") {
+        const prevUtr = document.getElementById("coUtr")?.value || "";
+        upiMount.innerHTML = UI.buildUpiPaymentPanelHtml({
+          totals,
+          settings,
+          prefix: "co",
+          utrValue: prevUtr
+        });
+        bindUpiCardEvents();
+      } else {
+        upiMount.innerHTML = "";
+      }
+      preview.textContent = buildCurrentMsg();
+    };
+
     const syncPrefUI = () => {
       const pref = getSelectedPref();
       const isDelivery = pref === "Home Delivery";
@@ -173,28 +300,10 @@
       document.getElementById("coAddressLabel").innerHTML = isDelivery
         ? `Delivery Address <span class="req">*</span>`
         : `Delivery Address <span style="font-weight:400;color:var(--text-500);">(optional for Store Pickup)</span>`;
+      syncPayUI();
     };
 
-    const buildCurrentMsg = () => {
-      const pref = getSelectedPref();
-      const locationSuffix = settings.city ? ` — ${settings.city}` : "";
-      return UI.buildOrderMessage({
-        items: S.getCart(),
-        customer: {
-          name: document.getElementById("coName").value.trim(),
-          phone: document.getElementById("coPhone").value.trim(),
-          address: document.getElementById("coAddress").value.trim()
-        },
-        preference: `${pref}${locationSuffix}`,
-        note: document.getElementById("coNote").value.trim()
-      });
-    };
-
-    const preview = document.getElementById("coPreview");
-    const errorBox = document.getElementById("coErrorBox");
-    const readyMount = document.getElementById("coReadyMount");
     syncPrefUI();
-    preview.textContent = buildCurrentMsg();
 
     ["coName", "coPhone", "coAddress", "coNote"].forEach((id) => {
       document.getElementById(id).addEventListener("input", () => {
@@ -207,7 +316,13 @@
       radio.addEventListener("change", () => {
         errorBox.hidden = true;
         syncPrefUI();
-        preview.textContent = buildCurrentMsg();
+      });
+    });
+
+    document.querySelectorAll('input[name="coPay"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        errorBox.hidden = true;
+        syncPayUI();
       });
     });
 
@@ -259,6 +374,7 @@
       const address = document.getElementById("coAddress").value.trim();
       const pref = getSelectedPref();
       const note = document.getElementById("coNote").value.trim();
+      const pay = getPayMeta();
 
       const phoneDigits = phone.replace(/\D/g, "");
       if (!name) {
@@ -279,15 +395,25 @@
         document.getElementById("coAddress").focus();
         return;
       }
+      if (pay.upiBlocked) {
+        errorBox.textContent = "Direct UPI QR is not configured yet. Please select Cash on Delivery / Pay at Store.";
+        errorBox.hidden = false;
+        return;
+      }
+      if (pay.needsUtr && !/^\d{12}$/.test(pay.utr)) {
+        errorBox.textContent = "Please enter a valid 12-digit UPI UTR / Transaction Reference Number after paying.";
+        errorBox.hidden = false;
+        document.getElementById("coUtr")?.focus();
+        return;
+      }
 
       errorBox.hidden = true;
       const sendBtn = document.getElementById("coSendBtn");
       const botcheck = document.getElementById("coBotcheck").checked;
       sendBtn.disabled = true;
-      sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Sending Order...`;
+      sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Placing Order...`;
 
       const message = buildCurrentMsg();
-      const totals = S.computeTotals();
       const currentItems = S.getCart().map(({ id, qty }) => {
         const p = S.getProductById(id);
         return {
@@ -305,6 +431,9 @@
         totals,
         customer,
         preference: pref,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
         note,
         message
       });
@@ -313,6 +442,9 @@
         orderId: orderRes.order?.id || "",
         customer,
         preference: pref,
+        paymentMethod: pay.method,
+        paymentStatus: pay.status,
+        utrNumber: pay.utr,
         note,
         totals,
         message,
@@ -320,13 +452,18 @@
       });
 
       sendBtn.disabled = false;
-      sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Email Order`;
+      sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Place Order`;
 
       if (sendRes.ok) {
         readyMount.innerHTML = `
           <div class="wa-ready-box">
-            <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} sent successfully!</strong>
-            <span>Your order email has been sent securely to Happy Electronics. We will contact you on ${S.escapeHtml(phone)} to confirm.</span>
+            <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} placed successfully!</strong>
+            <span>Payment: <strong>${S.escapeHtml(pay.method)}</strong>${pay.utr ? ` &bull; UTR: <strong>${S.escapeHtml(pay.utr)}</strong>` : ""}</span>
+            <span>${
+              pay.isUpi
+                ? `Our shop will verify your payment in our bank/UPI app and confirm your order on ${S.escapeHtml(phone)}.`
+                : `Your order has been sent securely to Happy Electronics. We will contact you on ${S.escapeHtml(phone)} to confirm.`
+            }</span>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.25rem;">
               <button type="button" class="btn btn--outline btn--sm" id="coClearAfterSend">Clear Cart</button>
               <a href="products.html" class="btn btn--primary btn--sm">Continue Shopping</a>
@@ -337,7 +474,7 @@
           UI.refreshCartBadge();
           renderCart();
         });
-        UI.toast("Order email sent successfully!", "success");
+        UI.toast("Order placed successfully!", "success");
       } else {
         errorBox.textContent = sendRes.error || "Could not send order email. Please try again or use Copy Order Message.";
         errorBox.hidden = false;

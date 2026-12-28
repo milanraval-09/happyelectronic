@@ -33,6 +33,8 @@
               }</div>`
           )
           .join("");
+        const payMethod = o.paymentMethod || "";
+        const payStatus = o.paymentStatus || "";
         return `
           <div class="order-card">
             <div class="order-card__head">
@@ -46,7 +48,11 @@
               </div>
             </div>
             <div class="order-card__items">${itemsHtml}</div>
-            ${o.preference ? `<div style="font-size:0.8rem;color:var(--text-500);margin-top:0.45rem;">Preference: ${S.escapeHtml(o.preference)}</div>` : ""}
+            <div style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;margin-top:0.5rem;font-size:0.78rem;color:var(--text-500);">
+              ${o.preference ? `<span>Preference: <strong>${S.escapeHtml(o.preference)}</strong></span>` : ""}
+              ${payMethod ? `<span>&bull; Payment: <strong>${S.escapeHtml(payMethod)}</strong>${payStatus ? ` (${S.escapeHtml(payStatus)})` : ""}</span>` : ""}
+              ${o.utrNumber ? `<span>&bull; UTR: <strong>${S.escapeHtml(o.utrNumber)}</strong></span>` : ""}
+            </div>
           </div>`;
       })
       .join("");
