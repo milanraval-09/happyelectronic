@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Account &amp; Orders — Happy Electronics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=w3f1" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main class="container page-shell">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a>
+      <span>/</span>
+      <span>My Account</span>
+    </nav>
+
+    <div class="account-layout">
+      <!-- Profile Form -->
+      <section class="panel">
+        <div class="panel__head">
+          <h1>My Profile</h1>
+        </div>
+        <p style="font-size:0.86rem;color:var(--text-500);margin-bottom:1rem;">
+          Save your name and delivery details in this browser to pre-fill checkout automatically. No account registration or password needed.
+        </p>
+        <form id="accountForm">
+          <div class="form-group">
+            <label for="accName">Full Name</label>
+            <input type="text" id="accName" placeholder="Your full name" />
+          </div>
+          <div class="form-group">
+            <label for="accPhone">Mobile Number</label>
+            <input type="tel" id="accPhone" placeholder="Your contact number" />
+          </div>
+          <div class="form-group">
+            <label for="accArea">Area / City</label>
+            <input type="text" id="accArea" placeholder="e.g. Palanpur, Gujarat" />
+          </div>
+          <div class="form-group">
+            <label for="accAddress">Address / Landmark</label>
+            <textarea id="accAddress" rows="3" placeholder="House/flat number, street, landmark"></textarea>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block">Save Profile</button>
+        </form>
+        <div style="margin-top:1.15rem;padding-top:1rem;border-top:1px solid var(--border);">
+          <a href="admin.html" class="btn btn--outline btn--block">Open Admin Dashboard</a>
+        </div>
+      </section>
+
+      <!-- Orders History -->
+      <section class="panel" id="orders">
+        <div class="panel__head">
+          <h2>My Order History</h2>
+          <span class="listing-toolbar__count" id="orderCountLabel">0 orders</span>
+        </div>
+        <div id="ordersListMount"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="js/config.js?v=w3f1"></script>
+  <script src="js/store.js?v=w3f1"></script>
+  <script src="js/ui.js?v=w3f1"></script>
+  <script src="js/account-page.js?v=w3f1"></script>
+</body>
+</html>

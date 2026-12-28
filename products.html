@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Browse all Happy Electronics products with live search, category filters, price range, and sorting." />
+  <title>Products — Happy Electronics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=w3f1" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main class="container page-shell">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a>
+      <span>/</span>
+      <span id="crumbCurrent">All Products</span>
+    </nav>
+
+    <div class="listing-layout">
+      <!-- Filter Sidebar -->
+      <aside class="filter-panel" id="filterPanel" aria-label="Product filters">
+        <div class="filter-panel__head">
+          <h2>Filters</h2>
+          <button type="button" class="link-sky" style="border:0;background:none;padding:0;font-size:0.84rem;" id="clearAllFiltersBtn">Clear all</button>
+        </div>
+
+        <div class="filter-group">
+          <h3>Category</h3>
+          <div class="filter-cat-list" id="filterCategoryList"></div>
+        </div>
+
+        <div class="filter-group" id="filterSubcategoryGroup" hidden>
+          <h3>Subcategory</h3>
+          <div class="filter-cat-list" id="filterSubcategoryList"></div>
+        </div>
+
+        <div class="filter-group">
+          <h3>Price Range (₹)</h3>
+          <div class="price-inputs">
+            <input type="number" id="minPriceInput" min="0" placeholder="Min" aria-label="Minimum price" />
+            <input type="number" id="maxPriceInput" min="0" placeholder="Max" aria-label="Maximum price" />
+          </div>
+          <button type="button" class="btn btn--outline btn--sm btn--block" id="applyPriceBtn">Apply Price Filter</button>
+        </div>
+
+        <div class="filter-group">
+          <h3>Availability</h3>
+          <label class="check-row">
+            <input type="checkbox" id="inStockOnlyToggle" />
+            <span>In Stock Only</span>
+          </label>
+        </div>
+      </aside>
+
+      <!-- Listing Content -->
+      <section>
+        <div class="listing-toolbar">
+          <div class="listing-toolbar__left">
+            <button type="button" class="btn btn--outline btn--sm filter-toggle-mob" id="mobileFilterToggle">Filters</button>
+            <div>
+              <h1 id="listingTitle">All Products</h1>
+              <span class="listing-toolbar__count" id="listingCount">0 products</span>
+            </div>
+          </div>
+
+          <label class="listing-sort" for="sortSelect">
+            <span>Sort by:</span>
+            <select id="sortSelect">
+              <option value="newest">Newest First</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="name-asc">Name: A to Z</option>
+              <option value="stock-desc">Stock: High to Low</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="active-chips" id="activeChips"></div>
+        <div class="product-grid product-grid--3" id="listingGrid"></div>
+        <div id="listingEmptyMount"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="js/config.js?v=w3f1"></script>
+  <script src="js/store.js?v=w3f1"></script>
+  <script src="js/ui.js?v=w3f1"></script>
+  <script src="js/products-page.js?v=w3f1"></script>
+</body>
+</html>

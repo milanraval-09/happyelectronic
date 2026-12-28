@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Happy Electronics — Online electronics & home appliance storefront in Palanpur, Gujarat, India. Browse small & large products, manage inventory, and order via Email." />
+  <meta name="theme-color" content="#071326" />
+  <title>Happy Electronics — Online Electronics &amp; Appliances Store</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=w3f1" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main>
+    <!-- ==================== HERO CAROUSEL ==================== -->
+    <section class="hero-carousel" aria-label="Featured store highlights">
+      <button type="button" class="hero-arrow hero-arrow--prev" id="heroPrev" aria-label="Previous slide">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button type="button" class="hero-arrow hero-arrow--next" id="heroNext" aria-label="Next slide">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+
+      <div class="container">
+        <!-- Slide 1 -->
+        <div class="hero-slide is-active" data-slide="0">
+          <div class="hero-slide__inner">
+            <div>
+              <span class="hero-slide__eyebrow">Happy Electronics • Palanpur, Gujarat</span>
+              <h1>Small, Medium &amp; Large Electronics &amp; Electricals</h1>
+              <p>Shop AC spare parts, remotes, stands, electrical fittings, wires, switches, computer &amp; mobile accessories, home electronics, tools, and installation materials — with easy Email ordering.</p>
+              <div class="hero-slide__cta">
+                <a href="products.html" class="btn btn--sky btn--lg">Browse All Products</a>
+                <a href="admin.html?tab=add" class="btn btn--ghost-light btn--lg">Add Your Products</a>
+              </div>
+            </div>
+            <div class="hero-slide__media">
+              <a href="products.html?category=ac-accessories-spare-parts" class="hero-slide__tile" aria-label="AC Accessories and Spare Parts"><img src="assets/images/acc-stabilizer.jpg" alt="AC Accessories and Spare Parts" /></a>
+              <a href="products.html?category=ac-remotes-stands" class="hero-slide__tile" aria-label="AC Remotes and AC Stands"><img src="assets/images/ac-split.jpg" alt="AC Remotes and AC Stands" /></a>
+              <a href="products.html?category=wires-switches-plugs-sockets" class="hero-slide__tile" aria-label="Wires, Switches, Plugs and Sockets"><img src="assets/images/acc-extension.jpg" alt="Wires, Switches, Plugs and Sockets" /></a>
+              <a href="products.html?category=home-electronics" class="hero-slide__tile" aria-label="Home Electronics"><img src="assets/images/fridge-side-by-side.jpg" alt="Home Electronics" /></a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Slide 2 -->
+        <div class="hero-slide" data-slide="1">
+          <div class="hero-slide__inner">
+            <div>
+              <span class="hero-slide__eyebrow">Unlimited Categories &amp; Subcategories</span>
+              <h2>Upload Photos, Set Prices &amp; Manage Any Product Type</h2>
+              <p>Use the built-in Admin Dashboard to create unlimited custom categories and subcategories, upload multiple photos, set MRP &amp; selling price, and update stock — saved right in your browser.</p>
+              <div class="hero-slide__cta">
+                <a href="admin.html" class="btn btn--sky btn--lg">Open Admin Dashboard</a>
+                <a href="account.html" class="btn btn--ghost-light btn--lg">Account &amp; Orders</a>
+              </div>
+            </div>
+            <div class="hero-slide__media hero-slide__media--single">
+              <img src="assets/images/about-showroom.jpg" alt="Happy Electronics multi-category showroom" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Slide 3 -->
+        <div class="hero-slide" data-slide="2">
+          <div class="hero-slide__inner">
+            <div>
+              <span class="hero-slide__eyebrow">Direct Email Ordering</span>
+              <h2>Fast Cart Checkout With Store Pickup &amp; Home Delivery</h2>
+              <p>Add items to your cart, review quantities and real savings, choose Store Pickup or Home Delivery, and send a complete order summary directly via Email.</p>
+              <div class="hero-slide__cta">
+                <a href="cart.html" class="btn btn--sky btn--lg">View Shopping Cart</a>
+                <a href="#contact" class="btn btn--ghost-light btn--lg">Store Contact</a>
+              </div>
+            </div>
+            <div class="hero-slide__media">
+              <a href="products.html?category=tools-installation-materials" class="hero-slide__tile" aria-label="Tools and Installation Materials"><img src="assets/images/ac-window.jpg" alt="Tools and Installation Materials" /></a>
+              <a href="products.html?category=electrical-fittings" class="hero-slide__tile" aria-label="Electrical Fittings and Accessories"><img src="assets/images/acc-extension.jpg" alt="Electrical Fittings and Accessories" /></a>
+              <a href="products.html?category=home-electronics" class="hero-slide__tile" aria-label="Home Electronics"><img src="assets/images/cooler-desert.jpg" alt="Home Electronics" /></a>
+              <a href="products.html?category=other-electronics-products" class="hero-slide__tile" aria-label="Other Electronics Products"><img src="assets/images/washer-front-load.jpg" alt="Other Electronics Products" /></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-dots" id="heroDots" role="tablist" aria-label="Hero slide controls">
+          <button type="button" class="hero-dot is-active" data-goto="0" aria-label="Slide 1"></button>
+          <button type="button" class="hero-dot" data-goto="1" aria-label="Slide 2"></button>
+          <button type="button" class="hero-dot" data-goto="2" aria-label="Slide 3"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== OVERLAPPING CATEGORY CARDS ==================== -->
+    <section class="amz-cards-wrap" aria-label="Shop departments">
+      <div class="container">
+        <div class="amz-quad-grid" id="homePrimaryCards"></div>
+      </div>
+    </section>
+
+    <!-- ==================== DYNAMIC STORE CATALOG SHELF ==================== -->
+    <section class="home-section">
+      <div class="container" id="homeCatalogSection">
+        <!-- Rendered dynamically: either Setup Banner (when 0 products) OR Latest Products Shelf -->
+      </div>
+    </section>
+
+    <!-- ==================== MORE CATEGORIES ==================== -->
+    <section class="home-section">
+      <div class="container">
+        <div class="shelf-card">
+          <div class="shelf-head">
+            <div>
+              <h2>Explore All Departments</h2>
+              <p>Flexible categories for both large appliances and small everyday electronics</p>
+            </div>
+            <a href="products.html" class="link-sky">View all products &rarr;</a>
+          </div>
+          <div class="amz-quad-grid" id="homeAllCategoriesGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ABOUT US ==================== -->
+    <section class="home-section" id="about">
+      <div class="container">
+        <div class="shelf-card about-panel">
+          <img src="assets/images/about-showroom.jpg" alt="Modern electronics and home appliance store display" class="about-panel__img" />
+          <div>
+            <span class="pcard__cat" style="display:block;margin-bottom:0.35rem;">About Happy Electronics</span>
+            <h2 style="font-size:1.6rem;margin-bottom:0.65rem;">Your Own Online Electronics Storefront</h2>
+            <p style="color:var(--text-700);line-height:1.65;">
+              Happy Electronics serves customers in <strong>Palanpur, Gujarat, India</strong> with a clean, Amazon-style online shopping experience built specifically for your own brand — ready for both large home appliances and small everyday electronics.
+            </p>
+            <ul class="about-panel__list">
+              <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Zero fake products, zero fake prices, zero fake reviews</li>
+              <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Upload multiple photos &amp; update stock right from Admin Dashboard</li>
+              <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Direct Email ordering with local order history</li>
+              <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Easy backup &amp; restore anytime (free localStorage demo)</li>
+            </ul>
+            <div style="display:flex;flex-wrap:wrap;gap:0.65rem;margin-top:1.25rem;">
+              <a href="admin.html" class="btn btn--primary">Open Admin Dashboard</a>
+              <a href="products.html" class="btn btn--outline">Shop Catalog</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CONTACT US ==================== -->
+    <section class="home-section" id="contact">
+      <div class="container">
+        <div class="shelf-card">
+          <div class="shelf-head">
+            <div>
+              <h2>Contact Happy Electronics</h2>
+              <p>Update your real store address, phone, email, and hours anytime in Admin &rarr; Store Settings.</p>
+            </div>
+            <a href="admin.html?tab=settings" class="btn btn--outline btn--sm">Edit Store Details</a>
+          </div>
+          <div class="contact-strip" id="homeContactStrip"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="js/config.js?v=w3f1"></script>
+  <script src="js/store.js?v=w3f1"></script>
+  <script src="js/ui.js?v=w3f1"></script>
+  <script src="js/home.js?v=w3f1"></script>
+</body>
+</html>

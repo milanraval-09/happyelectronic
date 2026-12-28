@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — Happy Electronics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=w3f1" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main class="container page-shell">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a>
+      <span>/</span>
+      <span>Admin Dashboard</span>
+    </nav>
+
+    <div class="admin-layout">
+      <!-- Sidebar -->
+      <aside class="admin-sidebar" aria-label="Admin menu">
+        <div class="admin-sidebar__title">Store Management</div>
+        <nav class="admin-nav" id="adminTabs">
+          <button type="button" class="is-active" data-tab="overview">Overview</button>
+          <button type="button" data-tab="products">Manage Products</button>
+          <button type="button" data-tab="add" id="navAddBtn">+ Add Product</button>
+          <button type="button" data-tab="categories">Categories</button>
+          <button type="button" data-tab="orders">Orders Log</button>
+          <button type="button" data-tab="settings">Store Settings</button>
+        </nav>
+
+        <div class="admin-storage" id="adminStorageBox">
+          <div>Browser Storage Used: <strong id="storageText">0 KB</strong></div>
+          <div class="storage-bar"><div class="storage-bar__fill" id="storageBarFill" style="width:0%;"></div></div>
+          <div style="font-size:0.71rem;opacity:0.75;margin-top:0.4rem;">Photos are auto-compressed so more products fit in localStorage.</div>
+        </div>
+      </aside>
+
+      <!-- Main Admin Content -->
+      <section>
+        <!-- ===== TAB: OVERVIEW ===== -->
+        <div id="tab-overview">
+          <div class="stat-grid" id="overviewStats"></div>
+
+          <div class="panel" style="margin-bottom:1.25rem;">
+            <div class="panel__head">
+              <h2>Quick Actions &amp; Backup</h2>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.65rem;">
+              <button type="button" class="btn btn--primary" id="ovAddBtn">+ Add New Product</button>
+              <button type="button" class="btn btn--outline" id="ovManageBtn">Manage Products &amp; Stock</button>
+              <button type="button" class="btn btn--outline" id="ovSettingsBtn">Edit Store Email</button>
+              <button type="button" class="btn btn--sky" id="exportBackupBtn">Export Backup (JSON)</button>
+              <label class="btn btn--outline" style="cursor:pointer;">
+                Import Backup (JSON)
+                <input type="file" id="importBackupInput" accept="application/json,.json" hidden />
+              </label>
+            </div>
+            <p style="font-size:0.82rem;color:var(--text-500);margin-top:0.85rem;">
+              <strong>Beginner tip:</strong> This demo saves your products inside this browser's <code>localStorage</code>. Use <strong>Export Backup</strong> regularly if you want a safe copy or want to move your catalog to another device.
+            </p>
+          </div>
+
+          <div class="panel">
+            <div class="panel__head">
+              <h2>Recent Products</h2>
+              <button type="button" class="link-sky" style="border:0;background:none;" id="ovViewAllProducts">Manage all &rarr;</button>
+            </div>
+            <div id="overviewRecentMount"></div>
+          </div>
+        </div>
+
+        <!-- ===== TAB: MANAGE PRODUCTS ===== -->
+        <div id="tab-products" hidden>
+          <div class="panel">
+            <div class="panel__head">
+              <h1>Manage Products &amp; Stock</h1>
+              <button type="button" class="btn btn--primary btn--sm" id="mgrAddBtn">+ Add Product</button>
+            </div>
+
+            <div class="form-grid" style="margin-bottom:0.85rem;">
+              <input type="search" id="adminSearchInput" placeholder="Search by name, brand, or SKU..." style="padding:0.58rem 0.8rem;border:1.5px solid var(--border);border-radius:var(--radius-sm);" />
+              <select id="adminCatFilter" style="padding:0.58rem 0.8rem;border:1.5px solid var(--border);border-radius:var(--radius-sm);background:var(--white);">
+                <option value="all">All Categories</option>
+              </select>
+            </div>
+
+            <div id="adminProductsMount"></div>
+          </div>
+        </div>
+
+        <!-- ===== TAB: ADD / EDIT PRODUCT ===== -->
+        <div id="tab-add" hidden>
+          <div class="panel">
+            <div class="panel__head">
+              <h2 id="productFormTitle">Add New Product</h2>
+              <button type="button" class="btn btn--outline btn--sm" id="cancelEditBtn" hidden>Cancel Edit</button>
+            </div>
+
+            <form id="productForm" novalidate>
+              <input type="hidden" id="pfId" />
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="pfName">Product Name <span class="req">*</span></label>
+                  <input type="text" id="pfName" placeholder="Enter your product name" required />
+                </div>
+                <div class="form-group">
+                  <label for="pfBrand">Brand / Model (optional)</label>
+                  <input type="text" id="pfBrand" placeholder="Enter real brand or model" />
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="pfCategory">Category <span class="req">*</span></label>
+                  <select id="pfCategory"></select>
+                </div>
+                <div class="form-group">
+                  <label for="pfSubcategory">Subcategory (optional)</label>
+                  <select id="pfSubcategory">
+                    <option value="">None / General</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;margin:-0.25rem 0 0.95rem;">
+                <input type="text" id="quickSubNameInput" placeholder="Need a new subcategory here? Type name..." style="flex:1;min-width:210px;padding:0.46rem 0.72rem;border:1.5px solid var(--border);border-radius:var(--radius-sm);font-size:0.86rem;" />
+                <button type="button" class="btn btn--outline btn--sm" id="quickAddSubBtn">+ Add Subcategory</button>
+                <button type="button" class="btn btn--outline btn--sm" id="jumpManageCatsBtn">Manage All Categories</button>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="pfSku">SKU / Item Code (optional)</label>
+                  <input type="text" id="pfSku" placeholder="e.g. HE-101" />
+                </div>
+                <div class="form-group">
+                  <label for="pfStock">Stock Quantity <span class="req">*</span></label>
+                  <input type="number" id="pfStock" min="0" step="1" value="1" required />
+                </div>
+              </div>
+
+              <div class="form-grid form-grid--3">
+                <div class="form-group">
+                  <label for="pfPrice">Selling Price (₹)</label>
+                  <input type="number" id="pfPrice" min="0" step="1" placeholder="Leave blank for Price on Request" />
+                </div>
+                <div class="form-group">
+                  <label for="pfMrp">MRP (₹, optional)</label>
+                  <input type="number" id="pfMrp" min="0" step="1" placeholder="Shows % savings if higher than price" />
+                </div>
+                <div class="form-group" style="justify-content:center;">
+                  <label class="check-row" style="margin-top:1.35rem;">
+                    <input type="checkbox" id="pfFeatured" />
+                    <span>Show in Homepage Featured Picks</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Multi-Photo Uploader -->
+              <div class="form-group">
+                <label>Product Photos (Multiple Allowed)</label>
+                <div class="photo-dropzone" id="photoDropzone" tabindex="0" role="button" aria-label="Upload product photos">
+                  <p>Click here or drag &amp; drop product photos</p>
+                  <small>Supports JPG, PNG, WebP. Images are automatically resized to save browser storage. First photo becomes the main cover image.</small>
+                  <input type="file" id="pfPhotoInput" accept="image/*" multiple hidden />
+                </div>
+                <div style="display:flex;gap:0.5rem;margin-top:0.65rem;flex-wrap:wrap;">
+                  <input type="text" id="pfImageUrlInput" placeholder="Or paste image URL / local path (e.g. assets/images/ac-split.jpg)" style="flex:1;min-width:220px;padding:0.5rem 0.75rem;border:1.5px solid var(--border);border-radius:var(--radius-sm);" />
+                  <button type="button" class="btn btn--outline btn--sm" id="addImageUrlBtn">+ Add Photo Link</button>
+                </div>
+                <div class="photo-previews" id="photoPreviews"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="pfShortDesc">Short Summary (shown on product cards)</label>
+                <input type="text" id="pfShortDesc" placeholder="One-line highlight of this product..." />
+              </div>
+
+              <div class="form-group">
+                <label for="pfDesc">Full Description (shown on product details page)</label>
+                <textarea id="pfDesc" rows="4" placeholder="Enter real product details, features, warranty, what's in the box..."></textarea>
+              </div>
+
+              <!-- Dynamic Specs -->
+              <div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
+                  <label style="margin:0;">Specifications (optional)</label>
+                  <button type="button" class="btn btn--outline btn--sm" id="addSpecRowBtn">+ Add Specification</button>
+                </div>
+                <div id="specRowsMount"></div>
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;gap:0.75rem;margin-top:1.1rem;">
+                <button type="submit" class="btn btn--primary btn--lg" id="saveProductBtn">Save Product</button>
+                <button type="button" class="btn btn--outline btn--lg" id="resetProductFormBtn">Clear Form</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- ===== TAB: CATEGORIES & SUBCATEGORIES ===== -->
+        <div id="tab-categories" hidden>
+          <div class="panel">
+            <div class="panel__head">
+              <h2>Manage Unlimited Categories &amp; Subcategories</h2>
+            </div>
+            <p style="font-size:0.88rem;color:var(--text-500);margin-bottom:1rem;">
+              Create unlimited custom categories and subcategories for any small, medium, or large electronic or electrical product.
+            </p>
+            <form id="addCategoryForm" class="form-grid form-grid--3" style="align-items:end;padding-bottom:1.15rem;margin-bottom:1.15rem;border-bottom:1px solid var(--border);">
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="newCatName">New Category Name <span class="req">*</span></label>
+                <input type="text" id="newCatName" placeholder="Enter category name" required />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="newCatDesc">Short Description</label>
+                <input type="text" id="newCatDesc" placeholder="Optional description" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="newCatImage">Image URL / Path (optional)</label>
+                <input type="text" id="newCatImage" placeholder="assets/images/about-showroom.jpg" />
+              </div>
+              <div style="grid-column:1 / -1;">
+                <button type="submit" class="btn btn--primary">+ Add Custom Category</button>
+              </div>
+            </form>
+
+            <div class="cat-tree-grid" id="categoriesManageGrid"></div>
+          </div>
+        </div>
+
+        <!-- ===== TAB: ORDERS LOG ===== -->
+        <div id="tab-orders" hidden>
+          <div class="panel">
+            <div class="panel__head">
+              <h2>Email Orders Log</h2>
+              <span class="listing-toolbar__count" id="adminOrderCount">0 orders</span>
+            </div>
+            <p style="font-size:0.85rem;color:var(--text-500);margin-bottom:1rem;">
+              Orders submitted via Email checkout from this browser appear here so you can track status.
+            </p>
+            <div id="adminOrdersMount"></div>
+          </div>
+        </div>
+
+        <!-- ===== TAB: STORE SETTINGS ===== -->
+        <div id="tab-settings" hidden>
+          <div class="panel">
+            <div class="panel__head">
+              <h2>Store Settings &amp; Contact Email</h2>
+            </div>
+            <form id="settingsForm">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="stStoreName">Store Name</label>
+                  <input type="text" id="stStoreName" />
+                </div>
+                <div class="form-group">
+                  <label for="stWeb3Key">Web3Forms Access Key (Auto Order Emails)</label>
+                  <input type="text" id="stWeb3Key" placeholder="Paste your Web3Forms access key" />
+                  <span class="hint">Delivers orders straight to your inbox while keeping your real email address hidden from the website.</span>
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="stEmail">Public Display Email (optional)</label>
+                  <input type="email" id="stEmail" placeholder="Leave blank to keep your email private" />
+                </div>
+                <div class="form-group">
+                  <label for="stPhone">Display Phone Number</label>
+                  <input type="text" id="stPhone" placeholder="Leave blank if not added yet" />
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="stHours">Opening Hours</label>
+                  <input type="text" id="stHours" placeholder="e.g. Mon–Sat: 10:00 AM – 8:30 PM" />
+                </div>
+                <div class="form-group">
+                  <label for="stStreet">Street Address / Shop No.</label>
+                  <input type="text" id="stStreet" placeholder="Shop number, complex, road" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="stLandmark">Landmark &amp; Pincode</label>
+                <input type="text" id="stLandmark" placeholder="Near landmark, 385001" />
+              </div>
+              <button type="submit" class="btn btn--primary btn--lg">Save Store Settings</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="js/config.js?v=w3f1"></script>
+  <script src="js/store.js?v=w3f1"></script>
+  <script src="js/ui.js?v=w3f1"></script>
+  <script src="js/admin-page.js?v=w3f1"></script>
+</body>
+</html>
