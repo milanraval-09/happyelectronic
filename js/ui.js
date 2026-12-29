@@ -45,7 +45,11 @@
       chevRight: `<svg ${attrs}><polyline points="9 18 15 12 9 6"/></svg>`,
       chevLeft: `<svg ${attrs}><polyline points="15 18 9 12 15 6"/></svg>`,
       check: `<svg ${attrs}><polyline points="20 6 9 17 4 12"/></svg>`,
-      arrowUp: `<svg ${attrs}><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`
+      arrowUp: `<svg ${attrs}><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
+      heart: `<svg ${attrs}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`,
+      printer: `<svg ${attrs}><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
+      truck: `<svg ${attrs}><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
+      shield: `<svg ${attrs}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`
     };
     return map[name] || "";
   }
@@ -70,6 +74,8 @@
     const productsHref = `${base}products.html`;
     const cartHref = `${base}cart.html`;
     const accountHref = `${base}account.html`;
+    const trackHref = `${base}track.html`;
+    const wishlistCount = S.getWishlist().length;
 
     mount.innerHTML = `
       <header class="amz-header" id="top">
@@ -116,6 +122,7 @@
             <button type="submit" class="hdr-search__btn" aria-label="Search">
               ${svgIcon("search", 20)}
             </button>
+            <div class="search-suggest" id="globalSearchSuggest" role="listbox" hidden></div>
           </form>
 
           <!-- Right Actions (100% Customer-Only on Public Site) -->
@@ -132,8 +139,10 @@
                       <strong>${svgIcon("user", 15)} <span>Account</span></strong>
                     </a>
                     <div class="hdr-dropdown" role="menu">
-                      <a href="${accountHref}" role="menuitem">My Profile &amp; Address</a>
+                      <a href="${accountHref}" role="menuitem">My Profile &amp; Sign In</a>
                       <a href="${accountHref}#orders" role="menuitem">My Orders</a>
+                      <a href="${accountHref}#wishlist" role="menuitem">Wishlist (${wishlistCount})</a>
+                      <a href="${trackHref}" role="menuitem">Track Order</a>
                       <a href="${cartHref}" role="menuitem">Shopping Cart (${cartCount})</a>
                     </div>
                   </div>
@@ -167,6 +176,7 @@
                   }">${S.escapeHtml(c.name)}</a>`
               )
               .join("")}
+            <a href="${trackHref}" class="subnav-link ${activePage === "track" ? "is-active" : ""}">Track Order</a>
             <a href="${homeHref}#about" class="subnav-link">About</a>
             <a href="${homeHref}#contact" class="subnav-link">Contact</a>
           </div>
@@ -194,6 +204,8 @@
               <a href="${productsHref}">All Products</a>
               <a href="${cartHref}">Shopping Cart (${cartCount})</a>
               <a href="${accountHref}">My Account &amp; Orders</a>
+              <a href="${accountHref}#wishlist">Wishlist (${wishlistCount})</a>
+              <a href="${trackHref}">Track Order</a>
             </div>
             <div class="mob-drawer__section">
               <div class="mob-drawer__label">Shop by Category</div>
@@ -227,6 +239,54 @@
     menuBtn.addEventListener("click", () => toggleDrawer(true));
     closeBtn.addEventListener("click", () => toggleDrawer(false));
     backdrop.addEventListener("click", () => toggleDrawer(false));
+
+    // Live Search Auto-Suggestions Dropdown
+    const sInput = document.getElementById("globalSearchInput");
+    const sCat = document.getElementById("globalSearchCat");
+    const sBox = document.getElementById("globalSearchSuggest");
+    if (sInput && sBox) {
+      const renderSuggest = () => {
+        const q = sInput.value.trim().toLowerCase();
+        const cat = sCat ? sCat.value : "all";
+        if (q.length < 1) { sBox.hidden = true; return; }
+        const matches = S.getProducts()
+          .filter((p) => {
+            if (cat !== "all" && p.category !== cat) return false;
+            const hay = `${p.name} ${p.brand || ""} ${p.sku || ""} ${p.shortDescription || ""}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .slice(0, 6);
+
+        if (matches.length === 0) {
+          sBox.innerHTML = `<div class="search-suggest__empty">No products found for "${S.escapeHtml(sInput.value.trim())}"</div>`;
+          sBox.hidden = false;
+          return;
+        }
+        sBox.innerHTML = matches
+          .map((p) => {
+            const priceTxt = S.hasValidPrice(p) ? S.formatMoney(p.price, settings) : (settings.priceOnRequestLabel || "Price on Request");
+            return `
+              <a href="${base}product.html?id=${encodeURIComponent(p.id)}" class="search-suggest__item" role="option">
+                <img src="${S.escapeHtml(S.getProductCover(p))}" alt="" />
+                <div>
+                  <strong>${S.escapeHtml(p.name)}</strong>
+                  <span>${S.escapeHtml(S.getCategoryById(p.category).name)}</span>
+                </div>
+                <em>${S.escapeHtml(priceTxt)}</em>
+              </a>`;
+          })
+          .join("") + `<a href="${productsHref}?q=${encodeURIComponent(sInput.value.trim())}&category=${encodeURIComponent(cat)}" class="search-suggest__all">See all results for "${S.escapeHtml(sInput.value.trim())}" &rarr;</a>`;
+        sBox.hidden = false;
+      };
+
+      sInput.addEventListener("input", renderSuggest);
+      sInput.addEventListener("focus", () => { if (sInput.value.trim()) renderSuggest(); });
+      sInput.addEventListener("keydown", (e) => { if (e.key === "Escape") sBox.hidden = true; });
+      sCat?.addEventListener("change", renderSuggest);
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("#globalSearchForm")) sBox.hidden = true;
+      });
+    }
   }
 
   function refreshCartBadge() {
@@ -250,6 +310,8 @@
     const productsHref = `${base}products.html`;
     const cartHref = `${base}cart.html`;
     const accountHref = `${base}account.html`;
+    const trackHref = `${base}track.html`;
+    const wishlistCount = S.getWishlist().length;
 
     mount.innerHTML = `
       <footer class="amz-footer">
@@ -287,8 +349,11 @@
             <ul>
               <li><a href="${homeHref}">Home</a></li>
               <li><a href="${productsHref}">All Products</a></li>
+              <li><a href="${trackHref}">Track Order</a></li>
               <li><a href="${cartHref}">Shopping Cart</a></li>
-              <li><a href="${accountHref}">My Account &amp; Orders</a></li>
+              <li><a href="${accountHref}">My Account &amp; Wishlist</a></li>
+              <li><a href="${base}policies.html#returns">Returns &amp; Warranty</a></li>
+              <li><a href="${base}policies.html#privacy">Privacy &amp; Terms</a></li>
             </ul>
           </div>
 
@@ -350,10 +415,14 @@
         ? `<span class="pcard__photo-count">${product.images.length} photos</span>`
         : "";
 
+    const wishActive = S.isInWishlist(product.id);
     return `
       <article class="pcard" data-product-card="${S.escapeHtml(product.id)}">
         <a href="product.html?id=${encodeURIComponent(product.id)}" class="pcard__media">
           ${disc > 0 ? `<span class="pcard__badge pcard__badge--deal">-${disc}%</span>` : ""}
+          <button type="button" class="pcard__wish-btn ${wishActive ? "is-active" : ""}" data-wish-toggle="${S.escapeHtml(product.id)}" aria-label="${wishActive ? "Remove from wishlist" : "Add to wishlist"}" title="${wishActive ? "Saved in Wishlist" : "Save to Wishlist"}">
+            ${svgIcon("heart", 16)}
+          </button>
           ${photoCountBadge}
           <img src="${S.escapeHtml(cover)}" alt="${S.escapeHtml(product.name)}" loading="lazy" />
         </a>
@@ -382,7 +451,18 @@
   }
 
   function bindProductCardActions(root = document) {
-    root.addEventListener("click", (e) => {
+    root.addEventListener("click", async (e) => {
+      const wishBtn = e.target.closest("[data-wish-toggle]");
+      if (wishBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const res = await S.toggleWishlistAsync(wishBtn.dataset.wishToggle);
+        wishBtn.classList.toggle("is-active", res.saved);
+        wishBtn.setAttribute("aria-label", res.saved ? "Remove from wishlist" : "Add to wishlist");
+        toast(res.saved ? "Saved to Wishlist!" : "Removed from Wishlist", res.saved ? "success" : "info");
+        return;
+      }
+
       const addBtn = e.target.closest("[data-quick-add]");
       if (addBtn) {
         const res = S.addToCart(addBtn.dataset.quickAdd, 1);
@@ -943,15 +1023,23 @@
         message
       });
 
+      if (!orderRes.ok) {
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = `${svgIcon("mail", 17)} Place Order`;
+        errorEl.textContent = orderRes.error || "Could not verify order. Please check stock and details.";
+        errorEl.hidden = false;
+        return;
+      }
+
       const sendRes = await S.sendOrderViaWeb3Forms({
         orderId: orderRes.order?.id || "",
         customer,
         preference: pref,
-        paymentMethod: pay.method,
-        paymentStatus: pay.status,
-        utrNumber: pay.utr,
+        paymentMethod: orderRes.order?.paymentMethod || pay.method,
+        paymentStatus: orderRes.order?.paymentStatus || pay.status,
+        utrNumber: orderRes.order?.utrNumber || pay.utr,
         note,
-        totals,
+        totals: orderRes.order?.totals || totals,
         message,
         botcheck
       });
@@ -978,6 +1066,95 @@
     });
   }
 
+  /* ==================== PRINTABLE INVOICE / BILL MODAL ==================== */
+  function openInvoiceModal(order) {
+    if (!order) return;
+    const settings = S.getSettings();
+    const dt = order.createdAt ? new Date(order.createdAt).toLocaleString("en-IN") : new Date().toLocaleString("en-IN");
+    const items = Array.isArray(order.items) ? order.items : [];
+    const totals = order.totals || {};
+    const custName = order.customer?.name || order.customerName || "Customer";
+    const custPhone = order.customer?.phone || "-";
+    const custAddr = order.customer?.address || order.preference || "-";
+    const payMethod = order.paymentMethod || "COD / Pay at Store";
+    const payStatus = order.paymentStatus || "Unpaid";
+    const rowsHtml = items
+      .map((i, idx) => {
+        const hasP = typeof i.price === "number" && i.price > 0;
+        const unit = hasP ? S.formatMoney(i.price, settings) : "On Request";
+        const total = hasP ? S.formatMoney(i.price * (Number(i.qty) || 1), settings) : "On Request";
+        return `<tr><td>${idx + 1}</td><td>${S.escapeHtml(i.name)}</td><td style="text-align:center;">${Number(i.qty) || 1}</td><td style="text-align:right;">${unit}</td><td style="text-align:right;"><strong>${total}</strong></td></tr>`;
+      })
+      .join("");
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop invoice-backdrop";
+    backdrop.innerHTML = `
+      <div class="modal invoice-modal" role="dialog" aria-modal="true">
+        <div class="invoice-toolbar no-print">
+          <strong>Order Invoice #${S.escapeHtml(order.id)}</strong>
+          <div style="display:flex;gap:0.5rem;">
+            <button type="button" class="btn btn--primary btn--sm" data-inv-print>${svgIcon("printer", 15)} Print / Save PDF</button>
+            <button type="button" class="btn btn--outline btn--sm" data-inv-close>&times; Close</button>
+          </div>
+        </div>
+        <div class="invoice-sheet">
+          <div class="invoice-head">
+            <div>
+              <h2>${S.escapeHtml(settings.storeName || "Happy Electronics")}</h2>
+              <p>${S.escapeHtml([settings.streetAddress, settings.landmark, settings.locationShort || "Palanpur, Gujarat, India", settings.pincode].filter(Boolean).join(", "))}</p>
+              ${settings.phoneDisplay ? `<p>Phone: ${S.escapeHtml(settings.phoneDisplay)}</p>` : ""}
+            </div>
+            <div style="text-align:right;">
+              <div class="invoice-tag">ORDER INVOICE</div>
+              <div><strong>#${S.escapeHtml(order.id)}</strong></div>
+              <div style="font-size:0.82rem;color:#475569;">${S.escapeHtml(dt)}</div>
+            </div>
+          </div>
+
+          <div class="invoice-meta-grid">
+            <div>
+              <small>BILL / DELIVER TO</small>
+              <strong>${S.escapeHtml(custName)}</strong>
+              <div>${S.escapeHtml(custPhone)}</div>
+              <div>${S.escapeHtml(custAddr)}</div>
+            </div>
+            <div>
+              <small>PAYMENT &amp; FULFILLMENT</small>
+              <div>Option: <strong>${S.escapeHtml(order.preference || "Store Pickup")}</strong></div>
+              <div>Method: <strong>${S.escapeHtml(payMethod)}</strong></div>
+              <div>Status: <strong>${S.escapeHtml(payStatus)}</strong></div>
+              ${order.utrNumber ? `<div>UTR / Ref: <strong>${S.escapeHtml(order.utrNumber)}</strong></div>` : ""}
+            </div>
+          </div>
+
+          <table class="invoice-table">
+            <thead>
+              <tr><th>#</th><th>Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Price</th><th style="text-align:right;">Total</th></tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+
+          <div class="invoice-totals">
+            <div><span>Total Units</span><strong>${totals.totalUnits || items.reduce((s, x) => s + (Number(x.qty) || 0), 0)}</strong></div>
+            ${totals.savings > 0 ? `<div style="color:#15803d;"><span>MRP Savings</span><strong>&minus; ${S.formatMoney(totals.savings, settings)}</strong></div>` : ""}
+            <div class="invoice-grand"><span>Grand Total</span><strong>${S.escapeHtml(S.formatTotalsLabel(totals, settings))}</strong></div>
+          </div>
+
+          <div class="invoice-foot">
+            Thank you for shopping with ${S.escapeHtml(settings.storeName || "Happy Electronics")}! This is a computer-generated order invoice. Keep this bill for warranty &amp; support.
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+    document.body.classList.add("no-scroll");
+    const close = () => { backdrop.remove(); document.body.classList.remove("no-scroll"); };
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop || e.target.closest("[data-inv-close]")) close();
+      if (e.target.closest("[data-inv-print]")) window.print();
+    });
+  }
+
   window.HEUI = {
     svgIcon,
     renderHeader,
@@ -989,6 +1166,7 @@
     copyText,
     showConfirmModal,
     openImageZoom,
+    openInvoiceModal,
     buildOrderMessage,
     buildUpiPaymentPanelHtml,
     openEmailOrderModal

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Account &amp; Orders — Happy Electronics</title>
+  <title>My Account, Orders &amp; Wishlist — Happy Electronics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=pay1" />
+  <link rel="stylesheet" href="css/styles.css?v=amz2" />
 </head>
 <body>
   <div id="siteHeaderMount"></div>
@@ -20,52 +20,108 @@
     </nav>
 
     <div class="account-layout">
-      <!-- Profile Form -->
-      <section class="panel">
-        <div class="panel__head">
-          <h1>My Profile</h1>
-        </div>
-        <p style="font-size:0.86rem;color:var(--text-500);margin-bottom:1rem;">
-          Save your name and delivery details in this browser to pre-fill checkout automatically. No account registration or password needed.
-        </p>
-        <form id="accountForm">
-          <div class="form-group">
-            <label for="accName">Full Name</label>
-            <input type="text" id="accName" placeholder="Your full name" />
+      <!-- Left: Optional Cloud Sign-In + Profile Form -->
+      <div style="display:grid;gap:1.25rem;">
+        <section class="panel" id="custAuthCard">
+          <div class="panel__head">
+            <h2>Customer Account</h2>
+            <span class="status-badge" id="custAuthBadge">Guest</span>
           </div>
-          <div class="form-group">
-            <label for="accPhone">Mobile Number</label>
-            <input type="tel" id="accPhone" placeholder="Your contact number" />
-          </div>
-          <div class="form-group">
-            <label for="accArea">Area / City</label>
-            <input type="text" id="accArea" placeholder="e.g. Palanpur, Gujarat" />
-          </div>
-          <div class="form-group">
-            <label for="accAddress">Address / Landmark</label>
-            <textarea id="accAddress" rows="3" placeholder="House/flat number, street, landmark"></textarea>
-          </div>
-          <button type="submit" class="btn btn--primary btn--block">Save Profile</button>
-        </form>
-      </section>
 
-      <!-- Orders History -->
-      <section class="panel" id="orders">
-        <div class="panel__head">
-          <h2>My Order History</h2>
-          <span class="listing-toolbar__count" id="orderCountLabel">0 orders</span>
-        </div>
-        <div id="ordersListMount"></div>
-      </section>
+          <div id="custSignedOutView">
+            <p style="font-size:0.84rem;color:var(--text-500);margin-bottom:0.85rem;">
+              Sign in (optional) to sync your <strong>orders &amp; wishlist</strong> across phone and PC. Guest checkout also works without signing in.
+            </p>
+            <div class="auth-tabs">
+              <button type="button" class="is-active" data-auth-tab="signin">Sign In</button>
+              <button type="button" data-auth-tab="signup">Create Account</button>
+            </div>
+            <form id="custAuthForm" novalidate>
+              <div class="form-group" id="custSignupNameWrap" hidden>
+                <label for="custAuthName">Full Name</label>
+                <input type="text" id="custAuthName" placeholder="Your full name" />
+              </div>
+              <div class="form-group">
+                <label for="custAuthEmail">Email</label>
+                <input type="email" id="custAuthEmail" autocomplete="email" placeholder="you@example.com" required />
+              </div>
+              <div class="form-group">
+                <label for="custAuthPass">Password</label>
+                <input type="password" id="custAuthPass" autocomplete="current-password" placeholder="At least 6 characters" required />
+              </div>
+              <div class="form-error-box" id="custAuthError" role="alert" hidden></div>
+              <div class="wa-ready-box" id="custAuthSuccess" hidden style="margin:0 0 0.7rem;"></div>
+              <button type="submit" class="btn btn--primary btn--block" id="custAuthSubmitBtn">Sign In</button>
+              <button type="button" class="link-sky" id="custForgotBtn" style="border:0;background:none;padding:0.45rem 0 0;font-size:0.82rem;width:100%;">Forgot password?</button>
+            </form>
+          </div>
+
+          <div id="custSignedInView" hidden>
+            <p style="font-size:0.88rem;margin-bottom:0.75rem;">Signed in as <strong id="custSignedInEmail"></strong></p>
+            <p style="font-size:0.8rem;color:var(--text-500);margin-bottom:0.85rem;">Your orders and wishlist are synced securely with your account.</p>
+            <button type="button" class="btn btn--outline btn--block" id="custSignOutBtn">Sign Out</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <h1>Saved Checkout Details</h1>
+          </div>
+          <p style="font-size:0.84rem;color:var(--text-500);margin-bottom:0.9rem;">
+            Pre-fills your name, phone, and address automatically during checkout.
+          </p>
+          <form id="accountForm">
+            <div class="form-group">
+              <label for="accName">Full Name</label>
+              <input type="text" id="accName" placeholder="Your full name" />
+            </div>
+            <div class="form-group">
+              <label for="accPhone">Mobile Number</label>
+              <input type="tel" id="accPhone" placeholder="Your contact number" />
+            </div>
+            <div class="form-group">
+              <label for="accArea">Area / City</label>
+              <input type="text" id="accArea" placeholder="e.g. Palanpur, Gujarat" />
+            </div>
+            <div class="form-group">
+              <label for="accAddress">Address / Landmark</label>
+              <textarea id="accAddress" rows="3" placeholder="House/flat number, street, landmark"></textarea>
+            </div>
+            <button type="submit" class="btn btn--primary btn--block">Save Details</button>
+          </form>
+        </section>
+      </div>
+
+      <!-- Right: Orders + Wishlist -->
+      <div style="display:grid;gap:1.25rem;min-width:0;">
+        <section class="panel" id="orders">
+          <div class="panel__head">
+            <h2>My Order History</h2>
+            <div style="display:flex;gap:0.65rem;align-items:center;">
+              <a href="track.html" class="link-sky" style="font-size:0.84rem;">Track Order &rarr;</a>
+              <span class="listing-toolbar__count" id="orderCountLabel">0 orders</span>
+            </div>
+          </div>
+          <div id="ordersListMount"></div>
+        </section>
+
+        <section class="panel" id="wishlist">
+          <div class="panel__head">
+            <h2>Saved Wishlist</h2>
+            <span class="listing-toolbar__count" id="wishlistCountLabel">0 items</span>
+          </div>
+          <div id="wishlistMount"></div>
+        </section>
+      </div>
     </div>
   </main>
 
   <div id="siteFooterMount"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/config.js?v=pay1"></script>
-  <script src="js/store.js?v=pay1"></script>
-  <script src="js/ui.js?v=pay1"></script>
-  <script src="js/account-page.js?v=pay1"></script>
+  <script src="js/config.js?v=amz1"></script>
+  <script src="js/store.js?v=amz1"></script>
+  <script src="js/ui.js?v=amz1"></script>
+  <script src="js/account-page.js?v=amz1"></script>
 </body>
 </html>

@@ -15,7 +15,9 @@
   const KEYS = {
     cart: "he_cart_v2",
     account: "he_account_v2",
-    localOrders: "he_orders_v2"
+    localOrders: "he_orders_v2",
+    wishlist: "he_wishlist_v1",
+    recent: "he_recent_v1"
   };
 
   const SB_CFG = window.SUPABASE_CONFIG || {};
@@ -220,7 +222,7 @@
     return { ready: cache.supabaseReady, error: cache.lastError, hasClient: Boolean(sb) };
   }
 
-  /* ==================== AUTH (ADMIN) ==================== */
+  /* ==================== AUTH (ADMIN & CUSTOMERS) ==================== */
   async function getSession() {
     if (!sb) return null;
     const { data } = await sb.auth.getSession();
@@ -235,6 +237,50 @@
     });
     if (error) return { ok: false, error: error.message };
     return { ok: true, session: data.session, user: data.user };
+  }
+
+  async function amIAdminAsync() {
+    if (!sb) return false;
+    const session = await getSession();
+    if (!session) return false;
+    const { data, error } = await sb.rpc("am_i_admin");
+    if (!error) return Boolean(data);
+    // Fallback before SQL upgrade: test admin-only write probe safely? No — rely on RLS cleanly.
+    // Check if user can select from orders (only admin passes RLS when non-customer, or simply return true if no RPC yet).
+    if (/am_i_admin|PGRST202/i.test(error.message || "")) return true;
+    return false;
+  }
+
+  async function signUpCustomer({ email, password, name = "", phone = "" } = {}) {
+    if (!sb) return { ok: false, error: "Supabase is not available." };
+    const { data, error } = await sb.auth.signUp({
+      email: String(email || "").trim(),
+      password: String(password || ""),
+      options: { data: { name: String(name || "").trim(), phone: String(phone || "").trim() } }
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, user: data.user, session: data.session, needsEmailConfirm: !data.session };
+  }
+
+  async function signInCustomer(email, password) {
+    return signInAdmin(email, password);
+  }
+
+  async function sendPasswordReset(email) {
+    if (!sb) return { ok: false, error: "Supabase is not available." };
+    const { error } = await sb.auth.resetPasswordForEmail(String(email || "").trim(), {
+      redirectTo: `${window.location.origin}/account.html`
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+
+  async function updateCustomerMetadata(meta = {}) {
+    if (!sb) return { ok: false };
+    const session = await getSession();
+    if (!session) return { ok: false };
+    const { error } = await sb.auth.updateUser({ data: meta });
+    return { ok: !error, error: error?.message };
   }
 
   async function signOutAdmin() {
@@ -648,7 +694,61 @@
     });
   }
 
-  /* ==================== ORDERS (CLOUD + LOCAL CUSTOMER HISTORY) ==================== */
+  /* ==================== WISHLIST & RECENTLY VIEWED ==================== */
+  function getWishlist() {
+    const raw = readLocal(KEYS.wishlist, []);
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
+  }
+  function isInWishlist(productId) {
+    return getWishlist().includes(productId);
+  }
+  async function syncWishlistFromCloud() {
+    if (!sb) return getWishlist();
+    const session = await getSession();
+    if (!session) return getWishlist();
+    const { data, error } = await sb.from("wishlists").select("product_id");
+    if (error || !Array.isArray(data)) return getWishlist();
+    const merged = Array.from(new Set([...getWishlist(), ...data.map((r) => r.product_id)]));
+    writeLocal(KEYS.wishlist, merged);
+    return merged;
+  }
+  async function toggleWishlistAsync(productId) {
+    if (!productId) return { ok: false, saved: false };
+    const list = getWishlist();
+    const exists = list.includes(productId);
+    const next = exists ? list.filter((x) => x !== productId) : [productId, ...list];
+    writeLocal(KEYS.wishlist, next);
+
+    if (sb) {
+      const session = await getSession();
+      if (session) {
+        try {
+          if (exists) await sb.from("wishlists").delete().eq("user_id", session.user.id).eq("product_id", productId);
+          else await sb.from("wishlists").upsert({ user_id: session.user.id, product_id: productId });
+        } catch {}
+      }
+    }
+    return { ok: true, saved: !exists, count: next.length };
+  }
+
+  function recordRecentlyViewed(productId) {
+    if (!productId) return;
+    const raw = readLocal(KEYS.recent, []);
+    const list = Array.isArray(raw) ? raw.filter((x) => typeof x === "string" && x !== productId) : [];
+    list.unshift(productId);
+    writeLocal(KEYS.recent, list.slice(0, 8));
+  }
+  function getRecentlyViewed(limit = 4, excludeId = "") {
+    const raw = readLocal(KEYS.recent, []);
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((id) => id !== excludeId)
+      .map((id) => getProductById(id))
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+
+  /* ==================== ORDERS (CLOUD RPC + LOCAL CUSTOMER HISTORY) ==================== */
   function getOrders() {
     const local = readLocal(KEYS.localOrders, []);
     return Array.isArray(local) ? local : [];
@@ -660,28 +760,81 @@
     const paymentMethod = String(orderData.paymentMethod || "COD / Pay at Store").trim();
     const paymentStatus = String(orderData.paymentStatus || (paymentMethod === "Direct UPI QR" ? "Pending Verification" : "COD Pending")).trim();
     const utrNumber = String(orderData.utrNumber || "").trim();
+    const items = orderData.items || [];
+    const customer = orderData.customer || {};
+    const preference = orderData.preference || "Store Pickup";
+    const note = orderData.note || "";
+    const message = orderData.message || "";
 
+    // 1. Preferred: Atomic server-side RPC (`place_order`) — verifies REAL price & stock + decrements stock!
+    if (sb && cache.supabaseReady) {
+      const { data: rpcOrder, error: rpcErr } = await sb.rpc("place_order", {
+        p_items: items.map((i) => ({ id: i.id, qty: i.qty })),
+        p_customer: customer,
+        p_preference: preference,
+        p_payment_method: paymentMethod,
+        p_utr_number: utrNumber,
+        p_note: note,
+        p_message: message
+      });
+
+      if (!rpcErr && rpcOrder) {
+        const order = {
+          id: rpcOrder.id,
+          createdAt: rpcOrder.createdAt || new Date().toISOString(),
+          status: rpcOrder.status || "New Order",
+          trackingStatus: rpcOrder.trackingStatus || "Order Placed",
+          trackingHistory: rpcOrder.trackingHistory || [{ status: "Order Placed", at: new Date().toISOString() }],
+          paymentMethod: rpcOrder.paymentMethod || paymentMethod,
+          paymentStatus: rpcOrder.paymentStatus || paymentStatus,
+          utrNumber: rpcOrder.utrNumber || "",
+          items: rpcOrder.items || items,
+          totals: rpcOrder.totals || orderData.totals || {},
+          customer,
+          preference: rpcOrder.preference || preference,
+          note,
+          message
+        };
+        const local = getOrders();
+        local.unshift(order);
+        writeLocal(KEYS.localOrders, local.slice(0, 50));
+        // Update local product stock immediately so UI reflects real DB stock
+        (order.items || []).forEach((it) => {
+          const p = cache.products.find((x) => x.id === it.id);
+          if (p) p.stock = Math.max(0, (Number(p.stock) || 0) - (Number(it.qty) || 0));
+        });
+        return { ok: true, order, cloudSaved: true, serverVerified: true };
+      }
+
+      // If RPC exists and rejected the order (bad UTR, insufficient stock, etc.), DO NOT fallback — block cleanly!
+      const isMissingRpc = rpcErr && /place_order|PGRST202|could not find the function/i.test(rpcErr.message || "");
+      if (rpcErr && !isMissingRpc) {
+        return { ok: false, error: rpcErr.message || "Could not place order. Please check your cart and details." };
+      }
+    }
+
+    // 2. Fallback ONLY if `supabase-amazon-upgrade.sql` hasn't been executed yet
     const order = {
       id: "HE-" + Date.now().toString(36).toUpperCase().slice(-6),
       createdAt: new Date().toISOString(),
       status: paymentMethod === "Direct UPI QR" ? "Payment Pending Verification" : "New Order",
+      trackingStatus: "Order Placed",
+      trackingHistory: [{ status: "Order Placed", at: new Date().toISOString() }],
       paymentMethod,
       paymentStatus,
       utrNumber,
-      items: orderData.items || [],
+      items,
       totals: orderData.totals || {},
-      customer: orderData.customer || {},
-      preference: orderData.preference || "Store Pickup",
-      note: orderData.note || "",
-      message: orderData.message || ""
+      customer,
+      preference,
+      note,
+      message
     };
 
-    // Save locally so the customer sees THEIR own order history on account.html
     const local = getOrders();
     local.unshift(order);
     writeLocal(KEYS.localOrders, local.slice(0, 50));
 
-    // Also insert into Supabase `orders` table (public INSERT allowed by RLS)
     let cloudSaved = false;
     if (sb && cache.supabaseReady) {
       const baseRow = {
@@ -701,14 +854,53 @@
         payment_status: order.paymentStatus,
         utr_number: order.utrNumber
       });
-      // Fallback if user hasn't run supabase-payment-migration.sql yet (details remain in `message`)
       if (error && /payment_method|payment_status|utr_number/i.test(error.message || "")) {
         const retry = await sb.from("orders").insert(baseRow);
         error = retry.error;
       }
       cloudSaved = !error;
     }
-    return { ok: true, order, cloudSaved };
+    return { ok: true, order, cloudSaved, serverVerified: false };
+  }
+
+  async function trackOrderAsync(orderId, phone) {
+    const cleanId = String(orderId || "").trim().toUpperCase();
+    const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
+    if (!cleanId || cleanPhone.length < 10) {
+      return { ok: false, error: "Please enter a valid Order ID and 10-digit mobile number." };
+    }
+    if (sb && cache.supabaseReady) {
+      const { data, error } = await sb.rpc("track_order", { p_order_id: cleanId, p_phone: cleanPhone });
+      if (!error && data) return { ok: true, order: data, source: "cloud" };
+      if (!error && !data) {
+        // Also check local browser fallback ONLY if matching both ID & phone
+        const localMatch = getOrders().find(
+          (o) => String(o.id || "").toUpperCase() === cleanId &&
+            String(o.customer?.phone || "").replace(/\D/g, "").slice(-10) === cleanPhone
+        );
+        if (localMatch) return { ok: true, order: localMatch, source: "local" };
+        return { ok: false, error: "No order found matching that Order ID and mobile number." };
+      }
+    }
+    const localMatch = getOrders().find(
+      (o) => String(o.id || "").toUpperCase() === cleanId &&
+        String(o.customer?.phone || "").replace(/\D/g, "").slice(-10) === cleanPhone
+    );
+    if (localMatch) return { ok: true, order: localMatch, source: "local" };
+    return { ok: false, error: "No order found matching that Order ID and mobile number." };
+  }
+
+  async function fetchMyOrdersAsync() {
+    const local = getOrders();
+    if (!sb || !cache.supabaseReady) return local;
+    const session = await getSession();
+    if (!session) return local;
+    const { data, error } = await sb.rpc("get_my_orders");
+    if (error || !Array.isArray(data)) return local;
+    const map = new Map();
+    data.forEach((o) => map.set(o.id, o));
+    local.forEach((o) => { if (!map.has(o.id)) map.set(o.id, o); });
+    return Array.from(map.values()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   }
 
   async function fetchAdminOrdersAsync() {
@@ -719,6 +911,8 @@
       id: o.id,
       createdAt: o.created_at,
       status: o.status,
+      trackingStatus: o.tracking_status || "Order Placed",
+      trackingHistory: Array.isArray(o.tracking_history) ? o.tracking_history : [],
       paymentMethod: o.payment_method || "COD / Pay at Store",
       paymentStatus: o.payment_status || "Unpaid",
       utrNumber: o.utr_number || "",
@@ -738,6 +932,28 @@
     if (error) return { ok: false, error: error.message };
     const o = cache.adminOrders.find((x) => x.id === orderId);
     if (o) o.status = status;
+    return { ok: true };
+  }
+
+  async function updateOrderTrackingAsync(orderId, trackingStatus) {
+    if (!sb) return { ok: false, error: "Supabase unavailable." };
+    const existing = cache.adminOrders.find((x) => x.id === orderId);
+    const history = Array.isArray(existing?.trackingHistory) ? [...existing.trackingHistory] : [];
+    history.push({ status: trackingStatus, at: new Date().toISOString() });
+    const { error } = await sb
+      .from("orders")
+      .update({ tracking_status: trackingStatus, tracking_history: history })
+      .eq("id", orderId);
+    if (error) {
+      if (/tracking_status|tracking_history/i.test(error.message || "")) {
+        return { ok: false, error: "Run supabase-amazon-upgrade.sql in Supabase SQL Editor first." };
+      }
+      return { ok: false, error: error.message };
+    }
+    if (existing) {
+      existing.trackingStatus = trackingStatus;
+      existing.trackingHistory = history;
+    }
     return { ok: true };
   }
 
@@ -782,6 +998,11 @@
     makeId,
     getSession,
     signInAdmin,
+    amIAdminAsync,
+    signUpCustomer,
+    signInCustomer,
+    sendPasswordReset,
+    updateCustomerMetadata,
     signOutAdmin,
     getSettings,
     hasUpiConfigured,
@@ -820,11 +1041,20 @@
     formatTotalsLabel,
     getAccount,
     saveAccount,
+    getWishlist,
+    isInWishlist,
+    syncWishlistFromCloud,
+    toggleWishlistAsync,
+    recordRecentlyViewed,
+    getRecentlyViewed,
     getOrders,
     getAdminOrders,
     recordOrderAsync,
+    trackOrderAsync,
+    fetchMyOrdersAsync,
     fetchAdminOrdersAsync,
     updateOrderStatusAsync,
+    updateOrderTrackingAsync,
     updateOrderPaymentStatusAsync,
     exportBackupJson
   };

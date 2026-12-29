@@ -464,6 +464,7 @@
         const itemsTxt = (o.items || []).map((i) => `${S.escapeHtml(i.name)} × ${i.qty}`).join(", ");
         const payMethod = o.paymentMethod || "COD / Pay at Store";
         const payStatus = o.paymentStatus || (payMethod === "Direct UPI QR" ? "Pending Verification" : "COD Pending");
+        const tStatus = o.trackingStatus || "Order Placed";
         const isUpiPending = payMethod === "Direct UPI QR" && payStatus === "Pending Verification";
         const payBadgeCls =
           payStatus === "Paid (Verified)"
@@ -484,6 +485,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;">
                 <strong>${S.escapeHtml(o.totals ? S.formatTotalsLabel(o.totals, settings) : "—")}</strong>
+                <button type="button" class="btn btn--outline btn--sm" data-admin-inv="${S.escapeHtml(o.id)}">${UI.svgIcon("printer", 14)} Invoice</button>
                 <select data-order-status="${S.escapeHtml(o.id)}" aria-label="Order status" style="padding:0.3rem 0.5rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.8rem;font-weight:600;">
                   ${["New Order", "Payment Pending Verification", "Sent via Email", "Confirmed", "Completed", "Cancelled"]
                     .map((s) => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`)
@@ -498,14 +500,24 @@
                 <span class="pay-badge ${payBadgeCls}">${S.escapeHtml(payStatus)}</span>
                 ${o.utrNumber ? `<span class="pay-utr">UTR: <strong>${S.escapeHtml(o.utrNumber)}</strong></span>` : ""}
               </div>
-              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;font-weight:600;color:var(--text-500);">
-                Payment:
-                <select data-pay-status="${S.escapeHtml(o.id)}" aria-label="Payment status" style="padding:0.25rem 0.45rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.78rem;font-weight:600;background:#fff;">
-                  ${["Pending Verification", "Paid (Verified)", "COD Pending", "Unpaid", "Awaiting Final Price", "Refunded"]
-                    .map((s) => `<option value="${s}" ${payStatus === s ? "selected" : ""}>${s}</option>`)
-                    .join("")}
-                </select>
-              </label>
+              <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;font-weight:600;color:var(--text-500);">
+                  Tracking:
+                  <select data-track-status="${S.escapeHtml(o.id)}" aria-label="Tracking status" style="padding:0.25rem 0.45rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.78rem;font-weight:600;background:#fff;">
+                    ${["Order Placed", "Payment Verified", "Packed", "Out for Delivery", "Delivered", "Cancelled"]
+                      .map((s) => `<option value="${s}" ${tStatus === s ? "selected" : ""}>${s}</option>`)
+                      .join("")}
+                  </select>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;font-weight:600;color:var(--text-500);">
+                  Payment:
+                  <select data-pay-status="${S.escapeHtml(o.id)}" aria-label="Payment status" style="padding:0.25rem 0.45rem;border:1px solid var(--border-strong);border-radius:6px;font-size:0.78rem;font-weight:600;background:#fff;">
+                    ${["Pending Verification", "Paid (Verified)", "COD Pending", "Unpaid", "Awaiting Final Price", "Refunded"]
+                      .map((s) => `<option value="${s}" ${payStatus === s ? "selected" : ""}>${s}</option>`)
+                      .join("")}
+                  </select>
+                </label>
+              </div>
             </div>
             ${isUpiPending ? `<div class="order-verify-tip">Verify UTR / amount inside your Bank, GPay or PhonePe app before marking <strong>Paid (Verified)</strong> and dispatching.</div>` : ""}
           </div>`;
@@ -527,6 +539,20 @@
         } else {
           UI.toast(res.error || "Could not update payment status", "error");
         }
+      });
+    });
+
+    mount.querySelectorAll("[data-track-status]").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        const res = await S.updateOrderTrackingAsync(sel.dataset.trackStatus, sel.value);
+        UI.toast(res.ok ? "Tracking status updated!" : res.error || "Update failed", res.ok ? "success" : "error");
+      });
+    });
+
+    mount.querySelectorAll("[data-admin-inv]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ord = S.getAdminOrders().find((x) => x.id === btn.dataset.adminInv);
+        if (ord) UI.openInvoiceModal(ord);
       });
     });
   }
@@ -583,6 +609,14 @@
 
       if (!res.ok) {
         errBox.textContent = res.error || "Invalid login credentials.";
+        errBox.hidden = false;
+        return;
+      }
+
+      const isAdmin = await S.amIAdminAsync();
+      if (!isAdmin) {
+        await S.signOutAdmin();
+        errBox.textContent = "Access denied. This account is a customer account, not an Admin account.";
         errBox.hidden = false;
         return;
       }
@@ -789,12 +823,13 @@
     UI.renderFooter();
 
     const session = await S.getSession();
-    if (session) {
+    if (session && (await S.amIAdminAsync())) {
       await S.fetchAdminOrdersAsync();
       showApp(session);
       refreshCategorySelects();
       switchTab(new URLSearchParams(window.location.search).get("tab") || "overview");
     } else {
+      if (session) await S.signOutAdmin();
       showApp(null);
     }
   });

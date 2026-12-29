@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Track your Happy Electronics order status securely with your Order ID and mobile number." />
+  <title>Track Order — Happy Electronics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=amz2" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main class="container page-shell">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a>
+      <span>/</span>
+      <span>Track Order</span>
+    </nav>
+
+    <div class="track-layout">
+      <section class="panel">
+        <div class="panel__head">
+          <h1>Track Your Order</h1>
+        </div>
+        <p style="font-size:0.88rem;color:var(--text-500);margin-bottom:1rem;">
+          For your privacy, both your <strong>Order ID</strong> and the <strong>10-digit mobile number</strong> used during checkout are required.
+        </p>
+
+        <form id="trackOrderForm" class="track-form" novalidate>
+          <div class="form-group">
+            <label for="trOrderId">Order ID <span class="req">*</span></label>
+            <input type="text" id="trOrderId" placeholder="e.g. HE-A1B2C3" required />
+          </div>
+          <div class="form-group">
+            <label for="trPhone">Mobile Number <span class="req">*</span></label>
+            <input type="tel" id="trPhone" placeholder="10-digit mobile number" required />
+          </div>
+          <button type="submit" class="btn btn--primary btn--lg" id="trSubmitBtn">Track Order</button>
+        </form>
+
+        <div class="form-error-box" id="trErrorBox" role="alert" hidden style="margin-top:0.85rem;"></div>
+        <div id="trResultMount" style="margin-top:1.25rem;"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js?v=amz1"></script>
+  <script src="js/store.js?v=amz1"></script>
+  <script src="js/ui.js?v=amz1"></script>
+  <script src="js/track-page.js?v=amz1"></script>
+</body>
+</html>

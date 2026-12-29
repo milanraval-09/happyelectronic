@@ -113,6 +113,21 @@
           <div class="product-grid">${latest.map(UI.buildProductCardHtml).join("")}</div>
         </div>`;
 
+      const recent = S.getRecentlyViewed(4);
+      if (recent.length > 0) {
+        html += `
+          <div class="shelf-card" style="margin-top:1.5rem;">
+            <div class="shelf-head">
+              <div>
+                <h2>Recently Viewed</h2>
+                <p>Pick up where you left off</p>
+              </div>
+              <a href="account.html#wishlist" class="link-sky">View Wishlist &rarr;</a>
+            </div>
+            <div class="product-grid">${recent.map(UI.buildProductCardHtml).join("")}</div>
+          </div>`;
+      }
+
       catalogWrap.innerHTML = html;
       UI.bindProductCardActions(catalogWrap);
     }

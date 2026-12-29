@@ -69,6 +69,8 @@
       qtyOptions.push(`<option value="${i}">${i}</option>`);
     }
 
+    S.recordRecentlyViewed(product.id);
+    const wishActive = S.isInWishlist(product.id);
     const priceDisplay = hasPrice
       ? S.formatMoney(product.price, settings)
       : S.escapeHtml(settings.priceOnRequestLabel || "Price on Request");
@@ -167,6 +169,9 @@
             <button type="button" class="btn btn--email btn--block" id="pdpEmailBtn">
               ${UI.svgIcon("mail", 17)} Email Order
             </button>
+            <button type="button" class="btn btn--outline btn--block pdp-wish-btn ${wishActive ? "is-active" : ""}" id="pdpWishBtn">
+              ${UI.svgIcon("heart", 16)} <span>${wishActive ? "Saved in Wishlist" : "Save to Wishlist"}</span>
+            </button>
           </div>
 
           <p class="pdp-buybox__note">
@@ -223,6 +228,14 @@
       UI.openEmailOrderModal({ items: [{ id: product.id, qty }] });
     });
 
+    document.getElementById("pdpWishBtn").addEventListener("click", async () => {
+      const res = await S.toggleWishlistAsync(product.id);
+      const b = document.getElementById("pdpWishBtn");
+      b.classList.toggle("is-active", res.saved);
+      b.querySelector("span").textContent = res.saved ? "Saved in Wishlist" : "Save to Wishlist";
+      UI.toast(res.saved ? "Saved to Wishlist!" : "Removed from Wishlist", res.saved ? "success" : "info");
+    });
+
     // Related Products
     const related = S.getProducts().filter((p) => p.category === product.category && p.id !== product.id).slice(0, 4);
     if (related.length > 0) {
@@ -231,6 +244,23 @@
       const rGrid = document.getElementById("relatedGrid");
       rGrid.innerHTML = related.map(UI.buildProductCardHtml).join("");
       UI.bindProductCardActions(rGrid);
+    }
+
+    // Recently Viewed Products
+    const recent = S.getRecentlyViewed(4, product.id);
+    if (recent.length > 0) {
+      const sec = document.createElement("section");
+      sec.className = "home-section";
+      sec.innerHTML = `
+        <div class="shelf-card">
+          <div class="shelf-head">
+            <div><h2>Recently Viewed</h2><p>Products you checked recently</p></div>
+            <a href="products.html" class="link-sky">Browse all &rarr;</a>
+          </div>
+          <div class="product-grid" id="pdpRecentGrid">${recent.map(UI.buildProductCardHtml).join("")}</div>
+        </div>`;
+      document.getElementById("pdpMount").parentElement.appendChild(sec);
+      UI.bindProductCardActions(sec.querySelector("#pdpRecentGrid"));
     }
   }
 

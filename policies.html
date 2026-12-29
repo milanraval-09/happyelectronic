@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Privacy Policy, Terms & Conditions, Return & Replacement Policy, and Warranty Information for Happy Electronics, Palanpur." />
+  <title>Policies &amp; Warranty — Happy Electronics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=amz2" />
+</head>
+<body>
+  <div id="siteHeaderMount"></div>
+
+  <main class="container page-shell">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a>
+      <span>/</span>
+      <span>Policies &amp; Terms</span>
+    </nav>
+
+    <div class="panel" style="margin-bottom:1.25rem;">
+      <h1 style="font-size:1.75rem;margin-bottom:0.35rem;">Store Policies, Warranty &amp; Privacy</h1>
+      <p style="color:var(--text-500);margin-bottom:1rem;">Clear, transparent terms for shopping safely with Happy Electronics, Palanpur, Gujarat, India.</p>
+      <div class="policy-jumps">
+        <a href="#privacy" class="btn btn--outline btn--sm">Privacy Policy</a>
+        <a href="#returns" class="btn btn--outline btn--sm">Returns &amp; Replacements</a>
+        <a href="#warranty" class="btn btn--outline btn--sm">Warranty Info</a>
+        <a href="#terms" class="btn btn--outline btn--sm">Terms &amp; Conditions</a>
+      </div>
+    </div>
+
+    <div class="policy-grid">
+      <section class="panel policy-card" id="privacy">
+        <h2>Privacy Policy</h2>
+        <ul>
+          <li><strong>Information collected:</strong> When you place an order or create an optional customer account, we collect only your name, mobile number, optional delivery address, and order details so we can fulfill your order.</li>
+          <li><strong>No card / UPI PIN storage:</strong> We never ask for or store credit/debit card numbers, CVVs, netbanking passwords, or UPI PINs on our website.</li>
+          <li><strong>Data protection:</strong> Orders and optional customer profiles are stored securely in Supabase with Row Level Security (RLS) so nobody can view another customer's orders. Order notifications are delivered via encrypted HTTPS.</li>
+          <li><strong>Local storage:</strong> Your shopping cart, guest wishlist, and recently viewed items may be stored locally in your browser for convenience.</li>
+        </ul>
+      </section>
+
+      <section class="panel policy-card" id="returns">
+        <h2>Return &amp; Replacement Policy</h2>
+        <ul>
+          <li>If you receive a damaged, defective, or incorrect product, contact Happy Electronics promptly with your <strong>Order ID</strong> and original invoice.</li>
+          <li>Items requested for replacement should be unused, in original packaging, with all accessories, manuals, and warranty cards intact.</li>
+          <li>Electrical spare parts, cut wires, and installed items are inspected before replacement approval.</li>
+          <li>Approved replacements or refunds are processed after verification at our Palanpur store.</li>
+        </ul>
+      </section>
+
+      <section class="panel policy-card" id="warranty">
+        <h2>Warranty Information</h2>
+        <ul>
+          <li>Brand-new appliances and branded electronics carry the respective <strong>manufacturer warranty</strong> (subject to brand terms &amp; authorized service centers).</li>
+          <li>Please keep your <strong>Happy Electronics Order Invoice</strong> (printable from <em>Track Order</em> or <em>My Account</em>) for all warranty claims.</li>
+          <li>Physical damage, water/power surge damage, or unauthorized repair voids warranty coverage.</li>
+        </ul>
+      </section>
+
+      <section class="panel policy-card" id="terms">
+        <h2>Terms &amp; Conditions</h2>
+        <ul>
+          <li><strong>Pricing &amp; Stock:</strong> All prices and stock quantities are verified directly against our live store database when you place an order. Items marked <em>Price on Request</em> require store confirmation before payment.</li>
+          <li><strong>Direct UPI QR Orders:</strong> Orders paid via Direct UPI QR are confirmed and dispatched only after payment is verified in our bank/UPI app.</li>
+          <li><strong>Delivery &amp; Store Pickup:</strong> Delivery timelines depend on item size, availability, and location around Palanpur, Gujarat.</li>
+          <li><strong>Jurisdiction:</strong> All disputes are subject to the jurisdiction of Palanpur, Gujarat, India.</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+
+  <div id="siteFooterMount"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js?v=amz1"></script>
+  <script src="js/store.js?v=amz1"></script>
+  <script src="js/ui.js?v=amz1"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      HEUI.renderHeader("policies");
+      HEUI.renderFooter();
+      await HEStore.init();
+      HEUI.renderHeader("policies");
+      HEUI.renderFooter();
+    });
+  </script>
+</body>
+</html>

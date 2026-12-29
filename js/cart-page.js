@@ -438,15 +438,24 @@
         message
       });
 
+      if (!orderRes.ok) {
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Place Order`;
+        errorBox.textContent = orderRes.error || "Order rejected by server verification. Please check stock and details.";
+        errorBox.hidden = false;
+        UI.toast("Could not place order", "error");
+        return;
+      }
+
       const sendRes = await S.sendOrderViaWeb3Forms({
         orderId: orderRes.order?.id || "",
         customer,
         preference: pref,
-        paymentMethod: pay.method,
-        paymentStatus: pay.status,
-        utrNumber: pay.utr,
+        paymentMethod: orderRes.order?.paymentMethod || pay.method,
+        paymentStatus: orderRes.order?.paymentStatus || pay.status,
+        utrNumber: orderRes.order?.utrNumber || pay.utr,
         note,
-        totals,
+        totals: orderRes.order?.totals || totals,
         message,
         botcheck
       });
@@ -455,20 +464,23 @@
       sendBtn.innerHTML = `${UI.svgIcon("mail", 18)} Place Order`;
 
       if (sendRes.ok) {
+        const oid = orderRes.order?.id || "";
         readyMount.innerHTML = `
           <div class="wa-ready-box">
-            <strong>Order #${S.escapeHtml(orderRes.order?.id || "")} placed successfully!</strong>
-            <span>Payment: <strong>${S.escapeHtml(pay.method)}</strong>${pay.utr ? ` &bull; UTR: <strong>${S.escapeHtml(pay.utr)}</strong>` : ""}</span>
+            <strong>Order #${S.escapeHtml(oid)} placed successfully!</strong>
+            <span>Payment: <strong>${S.escapeHtml(orderRes.order?.paymentMethod || pay.method)}</strong>${orderRes.order?.utrNumber ? ` &bull; UTR: <strong>${S.escapeHtml(orderRes.order.utrNumber)}</strong>` : ""}</span>
             <span>${
               pay.isUpi
                 ? `Our shop will verify your payment in our bank/UPI app and confirm your order on ${S.escapeHtml(phone)}.`
                 : `Your order has been sent securely to Happy Electronics. We will contact you on ${S.escapeHtml(phone)} to confirm.`
             }</span>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.25rem;">
+              <a href="track.html?id=${encodeURIComponent(oid)}&phone=${encodeURIComponent(phone)}" class="btn btn--primary btn--sm">${UI.svgIcon("truck", 14)} Track Order</a>
+              <button type="button" class="btn btn--outline btn--sm" id="coInvoiceBtn">${UI.svgIcon("printer", 14)} Invoice / PDF</button>
               <button type="button" class="btn btn--outline btn--sm" id="coClearAfterSend">Clear Cart</button>
-              <a href="products.html" class="btn btn--primary btn--sm">Continue Shopping</a>
             </div>
           </div>`;
+        document.getElementById("coInvoiceBtn")?.addEventListener("click", () => UI.openInvoiceModal(orderRes.order));
         document.getElementById("coClearAfterSend")?.addEventListener("click", () => {
           S.clearCart();
           UI.refreshCartBadge();
