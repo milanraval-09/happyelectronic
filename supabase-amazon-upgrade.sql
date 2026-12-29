@@ -198,11 +198,11 @@ begin
     );
   end loop;
 
-  -- Server-enforced payment status & UTR verification
+  -- Server-enforced payment status & optional UTR verification
   if v_pay_method = 'Direct UPI QR' then
     if v_priced_units > 0 and v_request_units = 0 and v_priced_subtotal > 0 then
-      if v_utr !~ '^[0-9]{12}$' then
-        raise exception 'Please enter a valid 12-digit UPI UTR / Transaction Reference Number.';
+      if v_utr <> '' and v_utr !~ '^[0-9]{12}$' then
+        raise exception 'If entering a UTR number, please enter all 12 digits (or leave it blank).';
       end if;
       v_pay_status := 'Pending Verification';
       v_status := 'Payment Pending Verification';

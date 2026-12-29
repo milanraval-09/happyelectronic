@@ -707,11 +707,11 @@
         ${settings.paymentInstructions ? `<p class="upi-pay-card__note">${S.escapeHtml(settings.paymentInstructions)}</p>` : ""}
 
         <div class="form-group" style="margin:0.55rem 0 0.4rem;">
-          <label for="${prefix}Utr">12-Digit UPI UTR / Transaction Ref No. <span class="req">*</span></label>
-          <input type="text" id="${prefix}Utr" inputmode="numeric" maxlength="16" value="${S.escapeHtml(utrValue)}" placeholder="e.g. 412345678901" />
+          <label for="${prefix}Utr">12-Digit UPI UTR / Transaction Ref No. <span style="font-weight:400;color:var(--text-500);">(optional)</span></label>
+          <input type="text" id="${prefix}Utr" inputmode="numeric" maxlength="16" value="${S.escapeHtml(utrValue)}" placeholder="e.g. 412345678901 (or leave blank)" />
         </div>
         <div class="upi-safe-note">
-          After paying, enter your 12-digit UTR number from GPay / PhonePe / Paytm. Your order is confirmed once our shop verifies payment in our bank/UPI app.
+          After paying, you can enter your 12-digit UTR number from GPay / PhonePe / Paytm (optional) for faster confirmation. Your order is confirmed once our shop verifies payment in our bank/UPI app.
         </div>
       </div>`;
   }
@@ -994,8 +994,8 @@
         backdrop.querySelector("#emCustAddr").focus();
         return;
       }
-      if (pay.needsUtr && !/^\d{12}$/.test(pay.utr)) {
-        errorEl.textContent = "Please enter a valid 12-digit UPI UTR / Transaction Reference Number.";
+      if (pay.utr && !/^\d{12}$/.test(pay.utr)) {
+        errorEl.textContent = "If entering a UTR number, please enter all 12 digits (or leave it blank).";
         errorEl.hidden = false;
         backdrop.querySelector("#emUtr")?.focus();
         return;

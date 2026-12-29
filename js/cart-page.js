@@ -400,8 +400,8 @@
         errorBox.hidden = false;
         return;
       }
-      if (pay.needsUtr && !/^\d{12}$/.test(pay.utr)) {
-        errorBox.textContent = "Please enter a valid 12-digit UPI UTR / Transaction Reference Number after paying.";
+      if (pay.utr && !/^\d{12}$/.test(pay.utr)) {
+        errorBox.textContent = "If entering a UTR number, please enter all 12 digits (or leave it blank).";
         errorBox.hidden = false;
         document.getElementById("coUtr")?.focus();
         return;
