@@ -66,6 +66,14 @@ create policy "Customers read own orders" on public.orders
   for select using (auth.uid() is not null and auth.uid() = user_id);
 
 -- 5. Helper to verify Admin inside RPCs without exposing admin email in public JS
+--    Also harden `is_happy_admin()` search_path to prevent schema hijacking.
+do $$
+begin
+  if exists (select 1 from pg_proc where proname = 'is_happy_admin' and pronamespace = 'public'::regnamespace) then
+    execute 'alter function public.is_happy_admin() set search_path = public';
+  end if;
+end $$;
+
 create or replace function public.am_i_admin()
 returns boolean
 language sql
@@ -76,7 +84,32 @@ as $$
   select public.is_happy_admin();
 $$;
 
+revoke all on function public.am_i_admin() from public;
 grant execute on function public.am_i_admin() to anon, authenticated;
+
+-- 5b. Lock Storage bucket to raster images only (max 5 MB)
+update storage.buckets
+   set file_size_limit = 5242880,
+       allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']
+ where id = 'product-images';
+
+-- 5c. Prevent unsafe QR image URLs in store_settings (enforced on all new writes)
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'store_settings_upi_qr_url_safe'
+       and conrelid = 'public.store_settings'::regclass
+  ) then
+    alter table public.store_settings
+      add constraint store_settings_upi_qr_url_safe
+      check (
+        upi_qr_url = ''
+        or upi_qr_url ~* '^https://'
+        or upi_qr_url ~* '^assets/[a-z0-9/_.-]+$'
+      ) not valid;
+  end if;
+end $$;
 
 -- 6. ATOMIC SERVER-SIDE `place_order` RPC (Anti-Tampering + Auto Stock Minus)
 create or replace function public.place_order(
@@ -134,7 +167,7 @@ begin
   if length(v_name) < 1 or length(v_name) > 120 then
     raise exception 'Please enter a valid customer name.';
   end if;
-  if length(v_phone_digits) < 10 then
+  if length(v_phone_digits) < 10 or length(v_phone_digits) > 15 then
     raise exception 'Please enter a valid phone number (at least 10 digits).';
   end if;
   if v_pref = 'Home Delivery' and length(v_address) < 3 then
@@ -145,6 +178,25 @@ begin
   end if;
   if jsonb_array_length(p_items) > 50 then
     raise exception 'Too many items in one order (max 50).';
+  end if;
+
+  -- Basic anti-spam rate limit: max 5 orders per phone in 10 minutes
+  if (
+    select count(*)
+      from public.orders
+     where created_at > (v_now - interval '10 minutes')
+       and right(regexp_replace(coalesce(customer->>'phone', ''), '[^0-9]', '', 'g'), 10) = right(v_phone_digits, 10)
+  ) >= 5 then
+    raise exception 'Too many orders submitted recently from this phone number. Please wait a few minutes.';
+  end if;
+
+  -- Global burst guard: max 40 orders per 10 minutes
+  if (
+    select count(*)
+      from public.orders
+     where created_at > (v_now - interval '10 minutes')
+  ) >= 40 then
+    raise exception 'Store is receiving many orders right now. Please try again in a minute.';
   end if;
 
   -- Lock & validate every item directly against `public.products` (real server prices!)
@@ -265,6 +317,7 @@ begin
 end;
 $$;
 
+revoke all on function public.place_order(jsonb, jsonb, text, text, text, text, text) from public;
 grant execute on function public.place_order(jsonb, jsonb, text, text, text, text, text) to anon, authenticated;
 
 -- 7. SECURE `track_order` RPC (Requires BOTH Order ID + Phone Match!)
@@ -315,6 +368,7 @@ begin
 end;
 $$;
 
+revoke all on function public.track_order(text, text) from public;
 grant execute on function public.track_order(text, text) to anon, authenticated;
 
 -- 8. Signed-in Customer's Own Orders RPC
@@ -349,6 +403,7 @@ as $$
   where auth.uid() is not null and o.user_id = auth.uid();
 $$;
 
+revoke all on function public.get_my_orders() from public;
 grant execute on function public.get_my_orders() to authenticated;
 
 -- 9. Refresh schema cache

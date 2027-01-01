@@ -67,10 +67,23 @@
       .replace(/'/g, "&#39;");
   }
 
+  function isSafeImageUrl(raw) {
+    const p = String(raw || "").trim();
+    if (!p) return false;
+    if (/^(javascript:|vbscript:|data:text|data:application|data:image\/svg)/i.test(p)) return false;
+    if (p.includes("..")) return false;
+    if (/^https:\/\//i.test(p)) return true;
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(p)) return true;
+    if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(p)) return true;
+    if (/^assets\/[a-z0-9/_.-]+$/i.test(p)) return true;
+    return false;
+  }
+
   function resolveAssetUrl(path) {
+    const fallback = `${window.HE_BASE_PATH || ""}assets/images/about-showroom.jpg`;
     const p = String(path || "").trim();
-    if (!p) return resolveAssetUrl("assets/images/about-showroom.jpg");
-    if (/^(https?:|data:|\/)/i.test(p)) return p;
+    if (!p || !isSafeImageUrl(p)) return fallback;
+    if (/^(https?:|data:)/i.test(p)) return p;
     const base = window.HE_BASE_PATH || "";
     return `${base}${p}`;
   }
@@ -320,6 +333,10 @@
   async function saveSettingsAsync(partial) {
     if (!sb) return { ok: false, error: "Supabase unavailable." };
     const next = { ...cache.settings, ...partial };
+    const qrUrlClean = String(next.upiQrUrl || "").trim();
+    if (qrUrlClean && !isSafeImageUrl(qrUrlClean)) {
+      return { ok: false, error: "UPI QR URL must be an https:// link or uploaded image." };
+    }
     const row = {
       id: "main",
       store_name: next.storeName || "Happy Electronics",
@@ -434,6 +451,10 @@
     const id = slugify(cleanName);
     if (cache.categories.some((c) => c.id === id)) return { ok: false, error: "Category already exists." };
     const sortOrder = cache.categories.length + 1;
+    const qrUrlClean = String(next.upiQrUrl || "").trim();
+    if (qrUrlClean && !isSafeImageUrl(qrUrlClean)) {
+      return { ok: false, error: "UPI QR URL must be an https:// link or uploaded image." };
+    }
     const row = { id, name: cleanName, description: String(description || "").trim(), image: image || "assets/images/about-showroom.jpg", sort_order: sortOrder };
     const { error } = await sb.from("categories").insert(row);
     if (error) return { ok: false, error: error.message };
@@ -993,6 +1014,7 @@
     init,
     getSyncStatus,
     resolveAssetUrl,
+    isSafeImageUrl,
     escapeHtml,
     slugify,
     makeId,

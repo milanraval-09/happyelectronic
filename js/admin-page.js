@@ -179,7 +179,7 @@
                   <td><span class="stock-pill stock-pill--${st.status}">${S.escapeHtml(st.label)}</span></td>
                   <td>
                     <div class="admin-row-actions">
-                      <a href="${base}product.html?id=${encodeURIComponent(p.id)}" target="_blank" class="btn btn--outline btn--sm">View</a>
+                      <a href="${base}product.html?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener noreferrer" class="btn btn--outline btn--sm">View</a>
                       <button type="button" class="btn btn--outline btn--sm" data-edit-prod="${S.escapeHtml(p.id)}">Edit</button>
                       <button type="button" class="btn btn--danger-outline btn--sm" data-del-prod="${S.escapeHtml(p.id)}">Delete</button>
                     </div>
@@ -684,6 +684,10 @@
       const inp = document.getElementById("pfImageUrlInput");
       const val = inp.value.trim();
       if (!val) return;
+      if (!S.isSafeImageUrl(val)) {
+        UI.toast("Only valid https:// or assets/ image links are allowed.", "error");
+        return;
+      }
       uploadedPhotos.push(val);
       inp.value = "";
       renderPhotoPreviews();
@@ -794,6 +798,11 @@
 
     document.getElementById("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const qrVal = document.getElementById("stUpiQrUrl").value.trim();
+      if (qrVal && !S.isSafeImageUrl(qrVal)) {
+        UI.toast("QR image URL must be an https:// link or uploaded photo.", "error");
+        return;
+      }
       const res = await S.saveSettingsAsync({
         storeName: document.getElementById("stStoreName").value.trim() || "Happy Electronics",
         announcementText: document.getElementById("stAnnouncement").value.trim(),
@@ -806,7 +815,7 @@
         enableCod: document.getElementById("stEnableCod").checked,
         upiId: document.getElementById("stUpiId").value.trim(),
         upiPayeeName: document.getElementById("stUpiPayee").value.trim() || "Happy Electronics",
-        upiQrUrl: document.getElementById("stUpiQrUrl").value.trim(),
+        upiQrUrl: qrVal,
         paymentInstructions: document.getElementById("stPaymentNote").value.trim()
       });
       if (res.ok) { UI.renderHeader("admin"); UI.renderFooter(); UI.toast("Store & payment settings saved live!", "success"); }

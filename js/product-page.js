@@ -46,9 +46,10 @@
     const stock = S.getStockInfo(product);
     const hasPrice = S.hasValidPrice(product);
     const disc = S.getDiscountPercent(product);
-    const images = Array.isArray(product.images) && product.images.length > 0
+    const rawImages = Array.isArray(product.images) && product.images.length > 0
       ? product.images
       : ["assets/images/about-showroom.jpg"];
+    const images = rawImages.map((src) => S.resolveAssetUrl(src));
     const specsEntries = product.specs ? Object.entries(product.specs).filter(([k, v]) => k && v) : [];
 
     document.title = `${product.name} — Happy Electronics`;
