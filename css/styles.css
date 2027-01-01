@@ -368,7 +368,7 @@ code {
   background: linear-gradient(135deg, #071326 0%, #0d274e 55%, #0c4a7a 100%);
   color: var(--white);
   overflow: hidden;
-  padding-bottom: 5.5rem;
+  padding-bottom: 2.25rem;
 }
 .hero-carousel > .container { padding-inline: 3.4rem; }
 .hero-slide { display: none; }
@@ -1059,7 +1059,7 @@ code {
 @media (max-width: 600px) {
   .hdr-search__select { display: none; }
   .hdr-cart__label { display: none; }
-  .hero-carousel { padding-bottom: 3.5rem; }
+  .hero-carousel { padding-bottom: 1.75rem; }
   .hero-carousel > .container { padding-inline: 0; }
   .hero-arrow { display: none; }
   .amz-cards-wrap { margin-top: -2.5rem; }

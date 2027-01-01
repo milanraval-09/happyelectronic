@@ -32,36 +32,8 @@
     restart();
   }
 
-  function renderDeptCard(cat, count) {
-    const isCover = String(cat.image || "").includes("about-showroom");
-    return `
-      <a href="products.html?category=${encodeURIComponent(cat.id)}" class="dept-card">
-        <h3>${S.escapeHtml(cat.name)}</h3>
-        <div class="dept-card__imgbox ${isCover ? "dept-card__imgbox--cover" : ""}">
-          <img src="${S.escapeHtml(cat.image || "assets/images/about-showroom.jpg")}" alt="${S.escapeHtml(cat.name)}" loading="lazy" />
-        </div>
-        <p class="dept-card__desc">${S.escapeHtml(cat.description || "Browse items in this department.")}</p>
-        <span class="dept-card__link">
-          ${count > 0 ? `Shop ${count} ${count === 1 ? "item" : "items"}` : "Explore category"} ${UI.svgIcon("chevRight", 15)}
-        </span>
-      </a>`;
-  }
-
   function renderHomeSections() {
-    const categories = S.getCategories();
     const products = S.getProducts();
-    const countFor = (catId) => products.filter((p) => p.category === catId).length;
-
-    // Top 4 overlapping department cards
-    document.getElementById("homePrimaryCards").innerHTML = categories
-      .slice(0, 4)
-      .map((cat) => renderDeptCard(cat, countFor(cat.id)))
-      .join("");
-
-    // Remaining or all categories grid
-    document.getElementById("homeAllCategoriesGrid").innerHTML = categories
-      .map((cat) => renderDeptCard(cat, countFor(cat.id)))
-      .join("");
 
     // Dynamic Product Shelf OR Beginner Setup Banner
     const catalogWrap = document.getElementById("homeCatalogSection");
